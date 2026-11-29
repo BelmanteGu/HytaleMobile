@@ -7,6 +7,7 @@
 
 #define _GNU_SOURCE
 #include <dirent.h>
+#include <sys/auxv.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -768,6 +769,59 @@ static int sysctl_string(void *old, size_t *oldlen, const char *s)
     return write_sysctl_value(old, oldlen, s, strlen(s) + 1);
 }
 
+/* Responde hw.optional.* com o que a CPU do aparelho realmente tem
+ * (HWCAP do Linux arm64), em vez de sempre dizer "sim". */
+static int host_has_feature(const char *name)
+{
+    unsigned long hc[3];
+    hc[0] = 0;
+    hc[1] = getauxval(AT_HWCAP);
+    hc[2] = getauxval(AT_HWCAP2);
+
+    /* { nome, bit, qual HWCAP (1 ou 2; 0 = nunca existe) } */
+    static const struct { const char *key; int bit; int which; } t[] = {
+        { "FEAT_LRCPC2",       26, 1 },
+        { "FEAT_LRCPC",        15, 1 },
+        { "FEAT_FlagM2",        7, 2 },
+        { "FEAT_FlagM",        27, 1 },
+        { "FEAT_DPB2",          0, 2 },
+        { "FEAT_DPB",          16, 1 },
+        { "FEAT_SHA512",       21, 1 },
+        { "armv8_2_sha512",    21, 1 },
+        { "FEAT_SHA3",         17, 1 },
+        { "armv8_2_sha3",      17, 1 },
+        { "FEAT_FCMA",         14, 1 },
+        { "armv8_3_compnum",   14, 1 },
+        { "FEAT_JSCVT",        13, 1 },
+        { "FEAT_SB",           29, 1 },
+        { "FEAT_SSBS",         28, 1 },
+        { "FEAT_DIT",          24, 1 },
+        { "FEAT_FHM",          23, 1 },
+        { "armv8_2_fhm",       23, 1 },
+        { "FEAT_DotProd",      20, 1 },
+        { "FEAT_LSE",           8, 1 },
+        { "armv8_1_atomics",    8, 1 },
+        { "FEAT_FP16",          9, 1 },
+        { "neon_fp16",          9, 1 },
+        { "FEAT_RDM",          12, 1 },
+        { "FEAT_FRINTTS",       8, 2 },
+        { "FEAT_BF16",         14, 2 },
+        { "FEAT_I8MM",         13, 2 },
+        { "FEAT_BTI",          17, 2 },
+        { "FEAT_PAuth",        30, 1 },
+        { "FEAT_FPAC",          0, 0 },
+        { "FEAT_SME",           0, 0 },
+    };
+    for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) {
+        if (strstr(name, t[i].key)) {
+            if (t[i].which == 0) return 0;
+            return (hc[t[i].which] >> t[i].bit) & 1UL ? 1 : 0;
+        }
+    }
+    return 1; /* o que nao esta na tabela continua como antes */
+}
+
+
 static int apple_sysctlbyname(const char *name, void *old, size_t *oldlen, const void *new_value, size_t newlen)
 {
     (void)new_value; (void)newlen;
@@ -818,7 +872,7 @@ static int apple_sysctlbyname(const char *name, void *old, size_t *oldlen, const
     if (!strcmp(name, "sysctl.proc_translated"))
         return sysctl_int(old, oldlen, 0);
     if (!strncmp(name, "hw.optional.", 12))
-        return sysctl_int(old, oldlen, 1);
+        return sysctl_int(old, oldlen, host_has_feature(name));
     if (!strcmp(name, "kern.boottime")) {
         struct { int64_t sec; int32_t usec; int32_t pad; } tv = { time(NULL) - si.uptime, 0, 0 };
         return write_sysctl_value(old, oldlen, &tv, sizeof tv);
