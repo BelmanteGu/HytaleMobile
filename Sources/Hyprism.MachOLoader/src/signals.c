@@ -137,12 +137,62 @@ struct installed {
 static struct installed g_handlers[APPLE_NSIG];
 
 /* Emulacao de LDAPUR/STLUR (FEAT_LRCPC2) para CPUs sem ele (ex.: Cortex-A78). */
+static struct fpsimd_context *find_fpsimd(mcontext_t *mc);
+
+/* SHA3 vetorial (EOR3, BCAX, RAX1, XAR) para CPUs sem FEAT_SHA3. */
+static int emulate_sha3(mcontext_t *mc, uint32_t insn)
+{
+    unsigned rd = insn & 31, rn = (insn >> 5) & 31, ra = (insn >> 10) & 31, rm = (insn >> 16) & 31;
+    struct fpsimd_context *fp = find_fpsimd(mc);
+    if (!fp)
+        return 0;
+    __uint128_t *v = (__uint128_t *)fp->vregs;
+    if ((insn & 0xFFE08000u) == 0xCE000000u) { /* EOR3 */
+        v[rd] = v[rn] ^ v[rm] ^ v[ra];
+        return 1;
+    }
+    if ((insn & 0xFFE08000u) == 0xCE200000u) { /* BCAX */
+        v[rd] = v[rn] ^ (v[rm] & ~v[ra]);
+        return 1;
+    }
+    if ((insn & 0xFFE0FC00u) == 0xCE608C00u) { /* RAX1 */
+        uint64_t a[2], b[2];
+        memcpy(a, &v[rn], 16);
+        memcpy(b, &v[rm], 16);
+        for (int i = 0; i < 2; i++)
+            a[i] ^= (b[i] << 1) | (b[i] >> 63);
+        memcpy(&v[rd], a, 16);
+        return 1;
+    }
+    if ((insn & 0xFFE00000u) == 0xCE800000u) { /* XAR */
+        unsigned imm = (insn >> 10) & 63;
+        uint64_t a[2], b[2];
+        memcpy(a, &v[rn], 16);
+        memcpy(b, &v[rm], 16);
+        for (int i = 0; i < 2; i++) {
+            uint64_t x = a[i] ^ b[i];
+            a[i] = imm ? (x >> imm) | (x << (64 - imm)) : x;
+        }
+        memcpy(&v[rd], a, 16);
+        return 1;
+    }
+    return 0;
+}
+
 static int macho_emulate_sigill(mcontext_t *mc)
 {
     static _Atomic int unhandled_logged, emulated;
     uint32_t insn;
     memcpy(&insn, (const void *)(uintptr_t)mc->pc, sizeof insn);
     if ((insn & 0x3F200C00u) != 0x19000000u) {
+        if (emulate_sha3(mc, insn)) {
+            static _Atomic int sha3_n;
+            int k = atomic_fetch_add(&sha3_n, 1);
+            if (k < 6 || k == 1000 || k == 100000 || k == 10000000)
+                macho_log("sigill", "emulated SHA3 insn %08x at pc %#llx (count %d)", insn, (unsigned long long)mc->pc, k + 1);
+            mc->pc += 4;
+            return 1;
+        }
         if (atomic_fetch_add(&unhandled_logged, 1) < 8)
             macho_log("sigill", "unhandled insn %08x at pc %#llx", insn, (unsigned long long)mc->pc);
         return 0;
