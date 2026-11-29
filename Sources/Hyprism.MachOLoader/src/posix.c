@@ -773,6 +773,7 @@ static int sysctl_string(void *old, size_t *oldlen, const char *s)
  * (HWCAP do Linux arm64), em vez de sempre dizer "sim". */
 static int host_has_feature(const char *name)
 {
+    if (strstr(name, "FEAT_LRCPC2")) return 1; /* emulado em signals.c */
     unsigned long hc[3];
     hc[0] = 0;
     hc[1] = getauxval(AT_HWCAP);
@@ -821,6 +822,20 @@ static int host_has_feature(const char *name)
     return 1; /* o que nao esta na tabela continua como antes */
 }
 
+
+static void feat_log(const char *name, int val)
+{
+    static void (*wr)(int, const char *, const char *);
+    static int init;
+    char buf[200];
+    snprintf(buf, sizeof buf, "%s -> %d", name, val);
+    if (!init) {
+        init = 1;
+        wr = (void (*)(int, const char *, const char *))dlsym(RTLD_DEFAULT, "__android_log_write");
+    }
+    if (wr) wr(4, "HytaleFeat", buf);
+    else fprintf(stderr, "[feat] %s\n", buf);
+}
 
 static int apple_sysctlbyname(const char *name, void *old, size_t *oldlen, const void *new_value, size_t newlen)
 {
@@ -872,7 +887,7 @@ static int apple_sysctlbyname(const char *name, void *old, size_t *oldlen, const
     if (!strcmp(name, "sysctl.proc_translated"))
         return sysctl_int(old, oldlen, 0);
     if (!strncmp(name, "hw.optional.", 12))
-        return sysctl_int(old, oldlen, host_has_feature(name));
+        { int v = host_has_feature(name); feat_log(name, v); return sysctl_int(old, oldlen, v); }
     if (!strcmp(name, "kern.boottime")) {
         struct { int64_t sec; int32_t usec; int32_t pad; } tv = { time(NULL) - si.uptime, 0, 0 };
         return write_sysctl_value(old, oldlen, &tv, sizeof tv);
