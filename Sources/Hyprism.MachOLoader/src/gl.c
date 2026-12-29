@@ -17,6 +17,7 @@
 // HYPRISM_GL_TRACE=1 also logs texture uploads and the GL errors they raise.
 
 #include <stdatomic.h>
+static char *add_flat_to_int_outputs(const char *src);
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -493,12 +494,32 @@ static void w_ShaderSource(GLuint shader, GLsizei count, const GLchar *const *st
     static const char hiz_test[] = "return (instanceMinDepth <= maxDepth || distanceToCamera < threshold) ? 1 : 0;";
     const char *keep_hiz = getenv("HYPRISM_HIZ_CULL");
     char *hiz = strstr(joined, hiz_test);
+    int is_hiz = hiz != NULL;
     if (hiz && !(keep_hiz && keep_hiz[0] == '1')) {
         // Still reads the pyramid, so the compiler keeps uHiZBuffer: the game checks that it exists.
         static const char visible[] = "return maxDepth < -1.0e37 ? 0 : 1;";
         memcpy(hiz, visible, sizeof visible - 1);
         memset(hiz + sizeof visible - 1, ' ', sizeof hiz_test - sizeof visible);
         macho_log("gl", "shader %u: occlusion culling of models off (HYPRISM_HIZ_CULL=1 keeps it)", shader);
+    }
+    if (is_hiz) {
+        int shown = 0;
+        for (const char *p = joined; (p = strstr(p, "outVisible")) != NULL && shown < 4; shown++) {
+            const char *ls = p;
+            while (ls > joined && ls[-1] != '\n')
+                ls--;
+            const char *le = strchr(p, '\n');
+            size_t n = le ? (size_t)(le - ls) : strlen(ls);
+            macho_log("gl", "shader %u: src: %.*s", shader, (int)(n > 150 ? 150 : n), ls);
+            p = le ? le : joined + total;
+        }
+        char *flatted = add_flat_to_int_outputs(joined);
+        if (flatted) {
+            free(joined);
+            joined = flatted;
+            total = strlen(joined);
+            macho_log("gl", "shader %u: integer outputs marked flat", shader);
+        }
     }
     struct shader_info *info = shader_info(shader, 1);
     char *rewritten = rewrite_upper_left(joined);
@@ -512,6 +533,58 @@ static void w_ShaderSource(GLuint shader, GLsizei count, const GLchar *const *st
     real_ShaderSource(shader, 1, &source, NULL);
     free(rewritten);
     free(joined);
+}
+
+// Integer vertex outputs must be flat on OpenGL ES; some drivers reject them otherwise.
+static char *add_flat_to_int_outputs(const char *src)
+{
+    static const char *tp[] = { "out int ", "out uint ", "out ivec", "out uvec" };
+    size_t len = strlen(src);
+    char *res = malloc(len + 5 * (len / 4) + 8), *w = res;
+    int changed = 0;
+    for (const char *p = src; *p;) {
+        const char *eol = strchr(p, '\n');
+        size_t n = eol ? (size_t)(eol - p) : strlen(p);
+        const char *end = p + n, *q = p;
+        while (q < end && (*q == ' ' || *q == '\t'))
+            q++;
+        const char *pos = q;
+        if (!strncmp(q, "layout", 6)) {
+            const char *close = memchr(q, ')', (size_t)(end - q));
+            pos = NULL;
+            if (close) {
+                pos = close + 1;
+                while (pos < end && (*pos == ' ' || *pos == '\t'))
+                    pos++;
+            }
+        }
+        int hit = 0;
+        if (pos && pos < end)
+            for (int i = 0; i < 4; i++)
+                if (!strncmp(pos, tp[i], strlen(tp[i])))
+                    hit = 1;
+        if (hit) {
+            memcpy(w, p, (size_t)(pos - p));
+            w += pos - p;
+            memcpy(w, "flat ", 5);
+            w += 5;
+            memcpy(w, pos, (size_t)(end - pos));
+            w += end - pos;
+            changed = 1;
+        } else {
+            memcpy(w, p, n);
+            w += n;
+        }
+        if (eol)
+            *w++ = '\n';
+        p = eol ? eol + 1 : end;
+    }
+    *w = 0;
+    if (!changed) {
+        free(res);
+        return NULL;
+    }
+    return res;
 }
 
 // Reports shaders that fail to compile and programs that fail to link, with the driver's log.
