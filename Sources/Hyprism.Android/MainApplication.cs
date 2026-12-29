@@ -41,6 +41,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         };
         Hyprism.Core.Game.Patching.ButlerClient.BundledButlerPath =
             System.IO.Path.Combine(ApplicationInfo!.NativeLibraryDir!, "libpwrapply.so");
+        Hyprism.Core.Game.GameInstallationWorkflow.OperationScope = OperationService.Begin;
         AndroidGameHost.EnsureHostInstance();
         LauncherStartup.Initialize(services =>
         {
