@@ -147,7 +147,7 @@ static void forget_occlusion(GLuint fb);
 static void note_attachment(GLenum target, GLuint texture)
 {
     if (target == GL_FRAMEBUFFER_ || target == GL_DRAW_FRAMEBUFFER_)
-        forget_occlusion(bound(GL_DRAW_FRAMEBUFFER_BINDING_));
+        forget_occlusion(g_draw_fb), gl_passes_forget(g_draw_fb);
     if (g_texture_count == 0 || (target != GL_FRAMEBUFFER_ && target != GL_DRAW_FRAMEBUFFER_))
         return;
     int div = texture ? find_div(g_textures, g_texture_count, texture) : 1;
@@ -239,6 +239,7 @@ static void w_BindFramebuffer(GLenum target, GLuint fb)
     if (target != GL_FRAMEBUFFER_ && target != GL_DRAW_FRAMEBUFFER_)
         return;
     g_draw_fb = fb;
+    gl_passes_begin();
     begin_pass(fb);
     int div = g_framebuffer_count ? find_div(g_framebuffers, g_framebuffer_count, fb) : 1;
     if (div == g_bound_fb_div)
@@ -437,6 +438,8 @@ void *gl_tune_entry(const char *name, void *fn, void *(*resolve)(const char *))
         region = gl_halve_entry(name, fn, resolve);
     if (!region)
         region = gl_profile_entry(name, fn);
+    if (!region)
+        region = gl_passes_entry(name, fn);
     if (region)
         return region;
     for (size_t i = 0; i < sizeof k_entries / sizeof k_entries[0]; i++) {

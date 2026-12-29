@@ -119,6 +119,32 @@ void gl_tune_tex_image_2d(GLenum target, GLint level, GLint internal, GLsizei w,
     next(target, level, internal, w, h, border, format, type, pixels);
 }
 
+// Halves an update of any position and size. Images arrive in strips that may start or end on an odd
+// row: the strip that has a pair's first row draws it, with that row alone when it lacks the second.
+static void halve_region(GLenum target, GLint x, GLint y, GLsizei w, GLsizei h, const unsigned char *pixels)
+{
+    GLint row = unpack_row_length(w), left = x & 1, top = y & 1;
+    GLsizei hw = (w - left + 1) / 2, hh = (h - top + 1) / 2;
+    if (hw <= 0 || hh <= 0)
+        return;
+    unsigned char *half = malloc((size_t)hw * hh * 4), *d = half;
+    if (!half)
+        return;
+    for (GLsizei j = top; j < h; j += 2) {
+        const unsigned char *a = pixels + (size_t)j * row * 4, *b = j + 1 < h ? a + (size_t)row * 4 : a;
+        for (GLsizei i = left; i < w; i += 2, d += 4) {
+            size_t p = (size_t)i * 4, q = i + 1 < w ? p + 4 : p;
+            for (int c = 0; c < 4; c++)
+                d[c] = (unsigned char)((a[p + c] + a[q + c] + b[p + c] + b[q + c] + 2) / 4);
+        }
+    }
+    GLint unpack = unpack_row_length(0);
+    set_unpack_row_length(0);
+    real_TexSubImage2D(target, 0, (x + 1) / 2, (y + 1) / 2, hw, hh, GL_RGBA, GL_UNSIGNED_BYTE, half);
+    set_unpack_row_length(unpack);
+    free(half);
+}
+
 static void w_TexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format,
                             GLenum type, const void *pixels)
 {
@@ -128,19 +154,12 @@ static void w_TexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsize
             real_TexSubImage2D(target, level - 1, x, y, w, h, format, type, pixels);
             return;
         }
-        if (pixels_in_memory(pixels) && format == GL_RGBA && type == GL_UNSIGNED_BYTE && !(x & 1) && !(y & 1) &&
-            !(w & 1) &&
-            !(h & 1)) {
-            unsigned char *half = halve_rgba8(pixels, w, h, unpack_row_length(w));
-            if (half) {
-                GLint row = unpack_row_length(0); // the halved block is tightly packed
-                set_unpack_row_length(0);
-                real_TexSubImage2D(target, 0, x / 2, y / 2, w / 2, h / 2, format, type, half);
-                set_unpack_row_length(row);
-                free(half);
-                return;
-            }
+        if (pixels_in_memory(pixels) && format == GL_RGBA && type == GL_UNSIGNED_BYTE) {
+            halve_region(target, x, y, w, h, pixels);
+            return;
         }
+        macho_log("gl", "half-size texture: update %d,%d %dx%d format %#x type %#x dropped", x, y, w, h, format, type);
+        return;
     }
     real_TexSubImage2D(target, level, x, y, w, h, format, type, pixels);
 }

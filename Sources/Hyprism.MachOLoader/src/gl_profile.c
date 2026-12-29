@@ -195,6 +195,12 @@ static void read_switches(void)
             g_ao_samples = v;
         else if (sscanf(line, "mipmaps=%d", &v) == 1)
             g_mipmap_mask = v;
+        else if (sscanf(line, "invalidate=%d", &v) == 1)
+            g_invalidate = v;
+        else if (sscanf(line, "sun=%d", &v) == 1)
+            g_sun_frames = v;
+        else if (sscanf(line, "miplevels=%d", &v) == 1)
+            g_mip_levels = v;
     }
     if (f)
         fclose(f);
@@ -206,6 +212,7 @@ void gl_calls_frame(void);
 void gl_tune_frame(void)
 {
     g_mipmap_index = 0;
+    gl_passes_frame();
     g_detail_frame++;
     gl_calls_frame();
     frame_recorder();
@@ -320,12 +327,13 @@ static void w_Clear(GLbitfield mask)
 {
     if (g_recording && g_pass_count)
         g_passes[g_pass_count - 1].clears++;
+    gl_passes_touched();
     real_Clear(mask);
 }
 
 static void w_DrawArrays(GLenum mode, GLint first, GLsizei count)
 {
-    if (skipped_draw())
+    if (skipped_draw() || gl_passes_draw(mode, count))
         return;
     note_draw(count, 1);
     real_DrawArrays(mode, first, count);
@@ -336,6 +344,7 @@ static void w_DrawElements(GLenum mode, GLsizei count, GLenum type, const void *
     if (skipped_draw())
         return;
     note_draw(count, 1);
+    gl_passes_touched();
     real_DrawElements(mode, count, type, indices);
 }
 
@@ -344,6 +353,7 @@ static void w_DrawArraysInstanced(GLenum mode, GLint first, GLsizei count, GLsiz
     if (skipped_draw())
         return;
     note_draw(count, instances);
+    gl_passes_touched();
     real_DrawArraysInstanced(mode, first, count, instances);
 }
 
@@ -352,6 +362,7 @@ static void w_DrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, con
     if (skipped_draw())
         return;
     note_draw(count, instances);
+    gl_passes_touched();
     real_DrawElementsInstanced(mode, count, type, indices, instances);
 }
 
@@ -377,7 +388,7 @@ static double now_ms(void)
     return t.tv_sec * 1000.0 + t.tv_nsec / 1e6;
 }
 
-static void w_GenerateMipmap(GLenum target)
+static void t_GenerateMipmap(GLenum target)
 {
     int index = g_mipmap_index++, skip = index < 31 && !(g_mipmap_mask & 1 << index);
     double start = now_ms();
@@ -419,8 +430,8 @@ void *gl_profile_entry(const char *name, void *fn)
 {
     if (getenv("HYPRISM_GL_CALLS")) {
         if (strcmp(name, "glGenerateMipmap") == 0) {
-            *(void **)&real_GenerateMipmap = fn;
-            return (void *)w_GenerateMipmap;
+            *(void **)&real_GenerateMipmap = gl_passes_entry(name, fn);
+            return (void *)t_GenerateMipmap;
         }
         if (strcmp(name, "glMapBufferRange") == 0) {
             *(void **)&real_MapBufferRange = fn;
@@ -445,8 +456,6 @@ void *gl_profile_entry(const char *name, void *fn)
     const char *cull = getenv("HYPRISM_HIZ_CULL");
     if (cull && cull[0] == '1')
         g_skip_occlusion = 0;
-    if (!getenv("HYPRISM_GL_FRAME") && !g_skip_occlusion)
-        return NULL;
     for (size_t i = 0; i < sizeof entries / sizeof entries[0]; i++)
         if (strcmp(entries[i].name, name) == 0) {
             *entries[i].real = fn;

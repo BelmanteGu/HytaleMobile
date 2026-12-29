@@ -149,6 +149,7 @@ struct shader_info {
     GLuint shader;
     int flip;
     int occlusion;                  // builds the occlusion pyramid
+    int discards, sun;              // for gl_passes.c
     int init_count;
     struct uniform_init inits[MAX_INITS];
 };
@@ -158,7 +159,7 @@ struct program_info {
     GLuint shaders[MAX_ATTACHED];
     int shader_count;
     GLint flip_location; // -1 when the program does not flip gl_FragCoord
-    int occlusion;
+    int occlusion, discards, sun;
     GLint ao_location;   // hySamples, 0 when the program has none (locations are kept plus one)
     int ao_samples;
 };
@@ -616,6 +617,10 @@ static void w_ShaderSource(GLuint shader, GLsizei count, const GLchar *const *st
         total = strlen(joined);
     }
     struct shader_info *info = shader_info(shader, 1);
+    if (info) {
+        info->discards = strstr(joined, "discard") != NULL;
+        info->sun = strstr(joined, "modify the sun occlusion value") != NULL;
+    }
     if (info)
         info->occlusion = strstr(joined, "MAX_INVALID_AREAS") != NULL ||
                           strstr(joined, "fullPixelAboveCount") != NULL;
@@ -679,10 +684,12 @@ static void w_LinkProgram(GLuint program)
         any_init |= s && s->init_count;
         flip |= s && s->flip;
     }
-    p->occlusion = 0;
+    p->occlusion = p->discards = p->sun = 0;
     for (int i = 0; i < p->shader_count; i++) {
         struct shader_info *s = shader_info(p->shaders[i], 0);
         p->occlusion |= s && s->occlusion;
+        p->discards |= s && s->discards;
+        p->sun |= s && s->sun;
     }
     GLint ao = gl_GetUniformLocation(program, "hySamples");
     p->ao_location = ao >= 0 ? ao + 1 : 0;
@@ -704,6 +711,7 @@ static void w_LinkProgram(GLuint program)
 
 extern int g_ao_samples;
 void gl_tune_occlusion_program(int builds);
+void gl_passes_program(int discards, int sun);
 
 static void w_UseProgram(GLuint program)
 {
@@ -712,6 +720,7 @@ static void w_UseProgram(GLuint program)
     g_current_program = program;
     struct program_info *p = program_info(program, 0);
     gl_tune_occlusion_program(p && p->occlusion);
+    gl_passes_program(!p || p->discards, p && p->sun);
     if (p && p->ao_location) {
         int samples = g_ao_samples < 0 ? 4 : g_ao_samples;
         if (samples != p->ao_samples) {

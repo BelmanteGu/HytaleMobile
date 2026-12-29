@@ -40,6 +40,16 @@ int skipped_draw(void);
 void note_memory(const char *what, GLint level, GLenum internal, GLsizei w, GLsizei h, GLsizei d, GLsizei levels);
 void begin_pass(GLuint framebuffer);
 
+// Passes (gl_passes.c).
+extern int g_invalidate, g_sun_frames, g_mip_levels;
+void gl_passes_program(int discards, int sun);
+void gl_passes_begin(void);
+void gl_passes_touched(void);
+void gl_passes_frame(void);
+void gl_passes_forget(GLuint framebuffer);
+int gl_passes_draw(GLenum mode, GLsizei count);
+void *gl_passes_entry(const char *name, void *fn);
+
 // The wrapper of a GL function, or NULL when the file has none for it.
 void *gl_halve_entry(const char *name, void *fn, void *(*resolve)(const char *));
 void *gl_profile_entry(const char *name, void *fn);
