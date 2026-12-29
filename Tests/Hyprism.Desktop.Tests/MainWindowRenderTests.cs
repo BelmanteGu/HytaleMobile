@@ -3151,7 +3151,7 @@ public sealed class MainWindowRenderTests
                 () => listMenuPopup.IsOpen && listMenuPopup.Child?.Opacity >= 0.99,
                 "instance list menu to finish opening");
             var listMenuActions = listMenuPopup.Child!.GetVisualDescendants()
-                .OfType<Button>().Where(button => button.Classes.Contains("managerCompactMenuAction")).ToArray();
+                .OfType<Button>().Where(button => button.Classes.Contains("managerCompactMenuAction") && button.IsVisible).ToArray();
             Assert.Equal(3, listMenuActions.Length);
             var deleteMenuPoint = listMenuActions[2].TranslatePoint(
                 new Point(listMenuActions[2].Bounds.Width / 2, listMenuActions[2].Bounds.Height / 2), window);

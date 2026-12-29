@@ -1,3 +1,8 @@
+<!--
+Copyright (C) 2026 Hyprism Launcher
+SPDX-License-Identifier: GPL-3.0-only
+-->
+
 # Progresso: Hytale no Android pelo Hyprism
 
 Diário do port. O objetivo é rodar o cliente **macOS arm64** do Hytale nativamente no Android, sem emulador de CPU (sem FEX e sem Box64), com o Hyprism como launcher. As instruções arm64 do jogo rodam direto no processador; só as interfaces do sistema operacional são traduzidas.
