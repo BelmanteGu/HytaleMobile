@@ -21,7 +21,11 @@ path = [
     "**/*.ico",
     "**/*.icns",
     "**/*.svg",
-    "Hyprism.slnx"
+    "Hyprism.slnx",
+    "docs/media/**/*.gif",
+    "Sources/Hyprism.MachOLoader/**/*.patch",
+    "Sources/Hyprism.MachOLoader/pwrapply/go.*",
+    "Sources/Hyprism.MachOLoader/server/*.txt"
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Hyprism Launcher"

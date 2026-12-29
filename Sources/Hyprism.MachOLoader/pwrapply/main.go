@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Hyprism Launcher
+// SPDX-License-Identifier: GPL-3.0-only
+
 // pwrapply is the part of butler a launcher needs to install and update a game from wharf .pwr
 // patches (the format Hytale ships builds in), without the rest of butler, whose SQLite database
 // needs cgo and so cannot be built for Android with the plain Go toolchain.
