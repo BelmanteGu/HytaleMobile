@@ -43,6 +43,7 @@ public class GamepadOverlay extends View {
     // SDL_GamepadAxis
     static final int LEFT_X = 0, LEFT_Y = 1, RIGHT_X = 2, RIGHT_Y = 3, LEFT_TRIGGER = 4, RIGHT_TRIGGER = 5;
     static final int AXIS_MAX = 32767, AXIS_MIN = -32768;
+    private static final int KEY = 1000; // a control's button from here on is a keyboard key
 
     static native void nativeSetEnabled(boolean enabled);
     static native void nativeAxis(int axis, int value);
@@ -98,20 +99,20 @@ public class GamepadOverlay extends View {
         return new Control(label, icon, edge, OCTAGON_SHAPE, fx, fy, side, 0.56f, button, axis, chord, false, true);
     }
 
-    // Hytale's default controller bindings (Settings > Controls, build 34): A jump, R3 crouch/slide/roll,
-    // L3 sprint, RT primary action, LT secondary action, X interact, Y inventory, RB + Y/X abilities,
-    // LB/RB hotbar, Start menu, Back player list, B back in menus, D-pad up map, left emotes,
-    // right utility item, down drop item. Positions come from a 2576 x 1456 reference frame.
+    // Hytale's default controller bindings (Settings > Controls, 0.8.3): A jump, R3 crouch/slide/roll,
+    // L3 sprint, RT primary action, LT secondary action, X interact, RB + Y/X abilities, LB/RB hotbar,
+    // D-pad right emotes, left utility item, down drop item. The menus go by keyboard key: 0.8.3 moved or
+    // dropped their buttons, while the keys stayed. Positions come from a 2576 x 1456 reference frame.
     private final Control[] controls = {
         // Top bar. The eye turns the pad on and off.
-        tile("hud_exit", 0.0632f, 0.74f, EAST, false),
-        tile("hud_chat", 0.1703f, 0.66f, DPAD_LEFT, false),
-        tile("hud_settings", 0.2802f, 0.68f, START, false),
-        tile("hud_list", 0.3908f, 0.69f, BACK, false),
-        tile("hud_clock", 0.5000f, 0.63f, DPAD_UP, false),
+        tile("hud_exit", 0.0632f, 0.74f, KEY + android.view.KeyEvent.KEYCODE_ESCAPE, false),
+        tile("hud_chat", 0.1703f, 0.66f, DPAD_RIGHT, false),
+        tile("hud_settings", 0.2802f, 0.68f, KEY + android.view.KeyEvent.KEYCODE_ESCAPE, false),
+        tile("hud_list", 0.3908f, 0.69f, KEY + android.view.KeyEvent.KEYCODE_P, false),
+        tile("hud_clock", 0.5000f, 0.63f, KEY + android.view.KeyEvent.KEYCODE_M, false),
         // The eye switches the camera view (first and third person: the game's key V).
         tile("hud_eye", 0.6113f, 0.76f, -1, false),
-        tile("hud_addplayer", 0.7212f, 0.74f, DPAD_RIGHT, false),
+        tile("hud_addplayer", 0.7212f, 0.74f, DPAD_LEFT, false),
         // The gear opens the phone settings panel (GameSettingsPanel); it has no gamepad button.
         tile(GEAR, 0.8312f, 0.62f, -1, false),
         // The gamepad icon shows and hides the controls (hold it to edit the layout).
@@ -123,7 +124,7 @@ public class GamepadOverlay extends View {
         octagon("hud_jump", EDGE_RIGHT, 0.1298f, 0.2301f, 0.1490f, 0.48f, SOUTH, -1),
         octagon("hud_crouch", EDGE_RIGHT, 0.1346f, 0.3970f, 0.1477f, 0.58f, RIGHT_STICK, -1),
         octagon("hud_sword", EDGE_RIGHT, 0.2459f, 0.6566f, 0.2266f, 0.45f, -1, RIGHT_TRIGGER),
-        octagon("hud_backpack", EDGE_RIGHT, 0.4217f, 0.9121f, 0.1477f, 0.45f, NORTH, -1),
+        octagon("hud_backpack", EDGE_RIGHT, 0.4217f, 0.9121f, 0.1477f, 0.45f, KEY + android.view.KeyEvent.KEYCODE_TAB, -1),
         // Secondary actions.
         extra("X", "x", EDGE_RIGHT, 0.3750f, 0.4739f, 0.120f, WEST, -1, false),
         extra("RB+Y", "ab1", EDGE_RIGHT, 0.5400f, 0.2266f, 0.110f, NORTH, -1, true),
@@ -141,8 +142,9 @@ public class GamepadOverlay extends View {
 
     private static final String GEAR = "sliders", PADICON = "gamepad", VIEW = "hud_eye";
     private static final int ROLE_GEAR = -8;
+    private static final float WHEEL_HUB = 0.11f; // radius of the middle of a selection wheel, of the height
     private static final int ROLE_STICK = -2, ROLE_LOOK = -3, ROLE_TOGGLE = -4, ROLE_EDIT = -5, ROLE_HOTBAR = -6,
-        ROLE_NONE = -7;
+        ROLE_NONE = -7, ROLE_WHEEL = -9;
     // Pushing the stick this far past its ring sprints (holds L3): no second thumb needed to run.
     private static final float SPRINT_AT = 1.25f, SPRINT_UNTIL = 1.10f;
     // The padlock: drag the stick straight ahead this far (in stick radii) and let go there, and the
@@ -185,6 +187,7 @@ public class GamepadOverlay extends View {
     private final RectF box = new RectF();
     private final Path shape = new Path();
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final SelectorWheel wheel = new SelectorWheel(handler);
     private final SharedPreferences prefs;
     private boolean enabled;
     // ready: SDL is up. physical: a real gamepad is connected. inGame: the game owns the pointer.
@@ -203,7 +206,7 @@ public class GamepadOverlay extends View {
                 boolean captured = nativeCaptured();
                 if (captured && !prefs.getBoolean("sawCapture", false))
                     prefs.edit().putBoolean("sawCapture", true).apply();
-                boolean now = captured || !prefs.getBoolean("sawCapture", false);
+                boolean now = captured || wheel.isOpen() || !prefs.getBoolean("sawCapture", false);
                 // Two readings in a row, so a flicker while a screen opens does not flash the controls.
                 menuVotes = now == inGame ? 0 : menuVotes + 1;
                 if (menuVotes >= 2) {
@@ -427,6 +430,10 @@ public class GamepadOverlay extends View {
                 return false; // menus, modals, pad off or a real gamepad: the game takes it as a mouse
             last.put(id, new float[] { x, y });
             Control c = hit(x, y);
+            if (wheel.isOpen() || opensWheel(c)) {
+                wheelDown(id, c, x, y);
+                return true;
+            }
             if (runLocked && (nearPadlock(x, y) || (c != null && c.button == LEFT_STICK && !c.chord))) {
                 unlockRun(); // tapping the padlock or the sprint button stops the run
                 roles.put(id, ROLE_NONE);
@@ -468,7 +475,13 @@ public class GamepadOverlay extends View {
                 if (role == null || prev == null)
                     continue;
                 float px = e.getX(i), py = e.getY(i);
-                if (role == ROLE_STICK) {
+                if (role == ROLE_WHEEL) {
+                    // From the icon the finger points only once it has left it, so a tap leaves the wheel open.
+                    if (dragging.contains(pid) || !opensWheel(hit(px, py))) {
+                        dragging.add(pid);
+                        pointWheel(px, py);
+                    }
+                } else if (role == ROLE_STICK) {
                     moveStick(px, py);
                 } else if (role == ROLE_LOOK || role >= 0) {
                     // A button finger turns the camera too once it has really moved (not on a tap).
@@ -506,7 +519,9 @@ public class GamepadOverlay extends View {
             Integer role = roles.get(id);
             roles.remove(id);
             last.remove(id);
-            dragging.remove(id);
+            boolean pointed = dragging.remove(id);
+            if (role != null && role == ROLE_WHEEL && pointed)
+                wheel.choose();
             if (role != null && role == ROLE_TOGGLE)
                 handler.removeCallbacks(enterEditor);
             if (role != null && !editing)
@@ -555,6 +570,32 @@ public class GamepadOverlay extends View {
         }
     }
 
+    // A tap on the icon opens the wheel, or closes it; any other finger points at an entry.
+    private void wheelDown(int id, Control c, float x, float y) {
+        roles.put(id, ROLE_WHEEL);
+        float dx = x - getWidth() / 2f, dy = y - getHeight() / 2f;
+        if (!opensWheel(c) && Math.hypot(dx, dy) < getHeight() * WHEEL_HUB) {
+            wheel.turnPage(dx > 0); // the middle of the wheel, where the game shows LT 1/4 RT
+            roles.put(id, ROLE_NONE);
+        } else if (!opensWheel(c)) {
+            dragging.add(id);
+            pointWheel(x, y);
+        } else if (wheel.isOpen()) {
+            wheel.close();
+            roles.put(id, ROLE_NONE);
+        } else {
+            wheel.open(c.button);
+        }
+    }
+
+    private static boolean opensWheel(Control c) {
+        return c != null && !c.chord && (c.button == DPAD_LEFT || c.button == DPAD_RIGHT);
+    }
+
+    private void pointWheel(float x, float y) {
+        wheel.point(x - getWidth() / 2f, y - getHeight() / 2f, getHeight() * WHEEL_HUB);
+    }
+
     private int indexOf(Control c) {
         for (int i = 0; i < controls.length; i++)
             if (controls[i] == c)
@@ -577,6 +618,9 @@ public class GamepadOverlay extends View {
                 nativeButton(c.button, false);
                 handler.postDelayed(() -> nativeButton(RIGHT_SHOULDER, false), 40);
             }
+        } else if (c.button >= KEY) {
+            if (down)
+                tapKey(c.button - KEY);
         } else {
             nativeButton(c.button, down);
         }
@@ -631,6 +675,7 @@ public class GamepadOverlay extends View {
     }
 
     private void releaseAll() {
+        wheel.close();
         releaseHotbarKey();
         for (Control c : controls)
             if (c.down)
@@ -1024,55 +1069,15 @@ public class GamepadOverlay extends View {
             icon.setAlpha(c.toggle && !enabled ? 150 : 255);
             canvas.drawBitmap(c.bitmap, null, box, icon);
         } else if (isGear(c)) {
-            drawSliders(canvas, x, y, r, c.down);
+            OverlayGlyphs.sliders(canvas, fill, stroke, x, y, r, c.down ? ACCENT : GLYPH);
         } else if (PADICON.equals(c.icon)) {
-            drawGamepadGlyph(canvas, x, y, r, c.down);
+            OverlayGlyphs.gamepad(canvas, fill, stroke, x, y, r, c.down ? ACCENT : GLYPH, enabled ? 255 : 150);
         } else if (!c.label.isEmpty()) {
             text.setColor(c.down ? ACCENT : LABEL);
             text.setTextAlign(Paint.Align.CENTER);
             text.setTextSize(r * 0.8f);
             canvas.drawText(c.label, x, y + r * 0.28f, text);
         }
-    }
-
-    // A game controller: the glyph of the button that shows and hides the controls. It dims when they are hidden.
-    private void drawGamepadGlyph(Canvas canvas, float x, float y, float r, boolean down) {
-        int ink = down ? ACCENT : GLYPH;
-        int alpha = enabled ? 255 : 150;
-        stroke.setColor(ink);
-        stroke.setAlpha(alpha);
-        stroke.setStrokeWidth(Math.max(2f, r * 0.09f));
-        fill.setColor(ink);
-        fill.setAlpha(alpha);
-        float w = r * 0.62f, h = r * 0.38f;
-        box.set(x - w, y - h, x + w, y + h);
-        canvas.drawRoundRect(box, h * 0.9f, h * 0.9f, stroke);
-        // D-pad on the left.
-        float arm = r * 0.17f, t = r * 0.055f;
-        canvas.drawRect(x - w * 0.55f - arm, y - t, x - w * 0.55f + arm, y + t, fill);
-        canvas.drawRect(x - w * 0.55f - t, y - arm, x - w * 0.55f + t, y + arm, fill);
-        // Two buttons on the right.
-        canvas.drawCircle(x + w * 0.38f, y - h * 0.2f, r * 0.065f, fill);
-        canvas.drawCircle(x + w * 0.6f, y + h * 0.25f, r * 0.065f, fill);
-        stroke.setAlpha(255);
-        fill.setAlpha(255);
-    }
-
-    // Three sliders: the glyph of the settings button, which has no bitmap.
-    private void drawSliders(Canvas canvas, float x, float y, float r, boolean down) {
-        int ink = down ? ACCENT : GLYPH;
-        stroke.setColor(ink);
-        stroke.setStrokeWidth(Math.max(2f, r * 0.09f));
-        stroke.setStrokeCap(Paint.Cap.ROUND);
-        fill.setColor(ink);
-        float w = r * 0.58f;
-        float[] ys = { -0.34f * r, 0f, 0.34f * r };
-        float[] ks = { -0.30f, 0.34f, -0.04f };
-        for (int i = 0; i < 3; i++) {
-            canvas.drawLine(x - w, y + ys[i], x + w, y + ys[i], stroke);
-            canvas.drawCircle(x + ks[i] * w * 1.6f, y + ys[i], r * 0.13f, fill);
-        }
-        stroke.setStrokeCap(Paint.Cap.BUTT);
     }
 
     // A translucent square with a pixel-stepped diamond as the knob. The pad stays where it is; the
@@ -1098,10 +1103,10 @@ public class GamepadOverlay extends View {
         float reach = stickActive ? (float) Math.hypot(knobDX, knobDY) / (h * 0.14f) : 0;
         if (runLocked || reach > 0.6f)
             drawPadlock(canvas, runLocked || inLockZone, runLocked ? 1f : Math.min(1f, (reach - 0.6f) / 0.6f));
-        stairDiamond(kx, ky, k, 9);
+        OverlayGlyphs.stairDiamond(shape, kx, ky, k, 9);
         fill.setColor(KNOB_RING);
         canvas.drawPath(shape, fill);
-        stairDiamond(kx, ky, k * 0.74f, 7);
+        OverlayGlyphs.stairDiamond(shape, kx, ky, k * 0.74f, 7);
         fill.setColor(KNOB_FILL);
         canvas.drawPath(shape, fill);
     }
@@ -1134,17 +1139,5 @@ public class GamepadOverlay extends View {
         canvas.drawCircle(x, y + r * 0.22f, r * 0.12f, fill);
         fill.setAlpha(255);
         stroke.setAlpha(255);
-    }
-
-    // A diamond whose edges climb in square steps, n steps per side.
-    private void stairDiamond(float cx, float cy, float r, int n) {
-        float s = r / n, x = cx, y = cy - r;
-        shape.reset();
-        shape.moveTo(x, y);
-        for (int i = 0; i < n; i++) { x += s; shape.lineTo(x, y); y += s; shape.lineTo(x, y); }
-        for (int i = 0; i < n; i++) { y += s; shape.lineTo(x, y); x -= s; shape.lineTo(x, y); }
-        for (int i = 0; i < n; i++) { x -= s; shape.lineTo(x, y); y -= s; shape.lineTo(x, y); }
-        for (int i = 0; i < n; i++) { y -= s; shape.lineTo(x, y); x += s; shape.lineTo(x, y); }
-        shape.close();
     }
 }
