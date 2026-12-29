@@ -81,6 +81,14 @@ Useful environment entries:
 | `HYPRISM_UI_SCALE` | Reports SDL window and mouse coordinates in points at this density; 1 (off) by default, because the game interface scales with the viewport height |
 | `HYPRISM_GL_TRACE=1` | Logs under `[gl]` the GL functions the client resolves, the first texture uploads and framebuffer changes, draws into small offscreen viewports, and GL errors |
 | `DOTNET_gcConcurrent=0` | Disables the background GC |
+| `HYPRISM_PERF=1` | Logs the frame rate and frame times every two seconds under `[perf]` |
+| `HYPRISM_GL_FRAME=1` | Logs one frame's render passes every fifteen seconds under `[frame]`: size, draws, vertices, programs, and GPU time |
+| `HYPRISM_GL_MEM=1` | Logs texture and buffer allocations of a megabyte or more under `[glmem]` |
+| `HYPRISM_TUNE=<file>` | Reads switches from a file once a second to compare effects on the same view: `occlusion=1`, `ao=<samples>` |
+| `HYPRISM_AO_SAMPLES` | Ambient occlusion samples per pixel; the low memory profile uses 0 |
+| `HYPRISM_TEXTURE_HALF=1`, `HYPRISM_ARRAY_HALF=0` | Half-size textures, and the block texture array kept out of it |
+| `HYPRISM_CAMERA_RAY=0` | Keeps the game's own camera ray in the shadow and lighting passes |
+| `HYPRISM_CPU_COMPAT=force` | Uses the replacements for newer instructions even on a CPU that has them |
 
 NativeAOT reads `DOTNET_` values as hexadecimal without a `0x` prefix and silently ignores values it cannot parse.
 
@@ -114,11 +122,14 @@ cc -O1 -Wno-deprecated-declarations tests/crypto_vs_commoncrypto.c -Isrc -o /tmp
 clang++ -std=c++17 -w -Isrc tests/cxx_string_vs_libcxx.cpp -o /tmp/cxxtest && /tmp/cxxtest
 ```
 
+`tests/cpu_sha512_test.c` compares the SHA-512 emulation with the CPU's instructions on an Apple silicon Mac; its header has the command.
+
 Device tests link the loader sources into small executables for `adb shell`:
 
 | Test | Checks |
 | --- | --- |
 | `tests/vm_thunks_test.c` | The NativeAOT thunk pool sequence through `vm_allocate`, `vm_remap`, and `mprotect` |
+| `tests/cpu_compat_test.c` | The replacements for LRCPC2 and SHA3 instructions against the real ones; needs a CPU that has them |
 | `tests/errno_mirror_test.c` | The Darwin errno slot across cleared and failed calls, and `EAGAIN` from a would-block read |
 
 ## Patches {/* #patches */}

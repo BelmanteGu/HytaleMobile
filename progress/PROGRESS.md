@@ -176,3 +176,58 @@ Tudo medido no Galaxy S23 com o jogador no mundo, salvo onde indicado.
 - **Hotbar por toque (compilado, falta testar no S23):** tocar numa faixa de nove slots no centro, abaixo da barra de vida, injeta as teclas 1 a 9 pelo caminho que o próprio SDL usa para teclas reais no Android (`SDLActivity.onNativeKeyDown/Up`), que atualiza o estado do teclado além de enfileirar o evento: o cliente importa `SDL_GetKeyboardState` e `SDL_PollEvent`, então os dois jeitos de ler funcionam. (A primeira versão usava `SDL_PushEvent`, que não atualiza o estado.) Não aumenta o HUD do jogo, só a área de toque.
 - **Gamepad físico:** ao conectar um controle USB ou Bluetooth, o pad virtual é desanexado e escondido, e o toque continua como mouse; ao desconectar, volta ao que estava salvo.
 
+## Atualização de 29/12/2026: Hytale 0.8.3, S25 e A32
+
+Aparelhos: Galaxy S25 (Snapdragon 8 Elite, Adreno 830, Android 17) e Galaxy A32 4G (Helio G80, Cortex-A75/A55, Mali-G52, 4 GB, Android 13).
+
+![Mundo local no Galaxy A32](img/a32-mundo-0.8.3.jpg)
+
+### O que impedia de jogar
+
+| Problema | Causa | Conserto | Conferido em |
+| --- | --- | --- | --- |
+| Servidor não preparava (#33, #34) | A 0.8.3 tem `native/linux-arm64` e não chama mais o Quic no `HytaleServer`; a 0.8.0 usa `QuichePlatform` | `ServerSetup` e `patch-server-jar.py` reconhecem os três formatos (0.7, 0.8.0, 0.8.3); a troca das métricas nunca mais impede de abrir | S25, A32 |
+| Cliente fechava ao abrir | O cliente passou ao .NET 11, que calcula hashes com o CryptoKit (Swift) | `dotnet_crypto.c` acha os pontos de entrada pelo que cada um chama e os aponta para `crypto.c` | S25, A32 |
+| Servidor local não subia | O .NET 11 abre processos com `posix_spawn` | `process.c` | S25, A32 |
+| Download parava (#32) | O Android corta a rede 5 s depois de o app sair da tela, e a falha apagava o arquivo parcial | Serviço em primeiro plano; mais tentativas; retomada (vista em duas quedas reais) | S25 |
+| Fechava em Cortex-A78, A75... (#29, talvez #4 e #24) | Faltam LRCPC2, SHA3 e SHA512 | `cpu_compat.c` reescreve cada instrução na primeira vez; SHA512 é emulado. Parte da ideia veio do PR #28, de jh6618360-crypto | A32 |
+| Jogo em pé e chiado na tela (talvez #30) | O SDL liberava a orientação do usuário; em pé, o buffer de profundidade quadrado era confundido com mapa de sombra | Sempre deitado; só potência de dois conta como mapa de sombra | A32 |
+| Sombra andava com a câmera (#31) | O raio de `uFarCorners` não bate com a geometria | O raio sai de `InvViewProjectionMatrix` | S25 |
+
+Os testes `cpu_compat_test.c` (19.041 comparações no S25) e `cpu_sha512_test.c` (400.000 no Mac) comparam as substitutas com as instruções reais.
+
+### Desempenho no A32
+
+O A32 fechava por falta de memória ao entrar no mundo. O perfil de pouca memória (menos de 5 GB) liga sozinho.
+
+| Medida | Antes | Depois |
+| --- | --- | --- |
+| Memória de vídeo no menu | 850 MB | 376 MB |
+| FPS no menu 3D | 19 | 42 |
+| Entrar no mundo | Fechava | Entra em cerca de 3 min 40 s |
+
+Trocas feitas ao vivo, no mesmo quadro e na mesma sessão (o FPS muda com a hora do jogo e a temperatura, então só vale comparar dentro da sessão):
+
+| Ajuste | FPS |
+| --- | --- |
+| Como o jogo faz | 26,6 |
+| Sem desenhar a pirâmide de oclusão | 30,4 |
+| E sem amostras de oclusão ambiente | 35,5 |
+
+- **Pirâmide de oclusão:** são uns 157 mil vértices por quadro para um teste que já estava desligado (`HiZCullVS`). Vale para todos os aparelhos.
+- **Tela em 540p:** o jogo mantém dezenas de buffers do tamanho da tela, seja qual for o `RenderScale`; reduzir a superfície inteira reduz todos.
+- **Texturas de blocos:** na 0.8 viraram camadas de uma textura só (8192x1556x4, 194 MB); vão pela metade. As de personagens ficam no tamanho original em 16 bits, porque a metade quebrava os contornos.
+- **Launcher:** fecha enquanto o jogo roda, só no perfil de pouca memória.
+
+### O que não funcionou
+
+- Redução das sombras, cópias de cascata, nuvens e `GL_DEPTH_CLAMP`: nenhum era a causa da sombra que andava.
+- O MobileGlues continua informando um buffer apagado como ligado. Religar esse nome quebrava todas as texturas criadas depois.
+- Os tempos por passe do Mali (`HYPRISM_GL_FRAME`) servem para achar suspeitos, não para somar: incluem espera. O que decide é a troca ao vivo (`HYPRISM_TUNE`).
+
+### Falta
+
+- 45 FPS estáveis dentro do mundo no A32 (depois 60) e mais distância de visão.
+- Repetir no S25 com a versão atual, e confirmar #4, #24, #29 e #30 com quem relatou.
+- Pausas longas do servidor com pouca memória (uma coleta levou 10 s durante o carregamento).
+- Linhas coloridas na tela de carregamento do A32.

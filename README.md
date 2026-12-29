@@ -33,10 +33,10 @@ A Mach-O loader translates only the operating system, and a bundled Java 25 runs
 ---
 
 > [!IMPORTANT]
-> **No game files are included.** This project doesn't contain Hytale, its client, server or assets. You need your own Hytale account: the app signs in with it and downloads the official **macOS** build from Hytale's servers onto the phone (release 0.7.7, build 39, was tested).
+> **No game files are included.** This project doesn't contain Hytale, its client, server or assets. You need your own Hytale account: the app signs in with it and downloads the official **macOS** build from Hytale's servers onto the phone (releases 0.7.7, build 39, and 0.8.3, build 43, were tested).
 
 > [!NOTE]
-> This is a fork of the [Hyprism](https://github.com/hyprismteam/Hyprism) launcher. It is a work in progress tested on one phone, and it isn't affiliated with Hypixel Studios.
+> This is a fork of the [Hyprism](https://github.com/hyprismteam/Hyprism) launcher. It is a work in progress tested on a few phones, and it isn't affiliated with Hypixel Studios.
 
 ## 📸 Screenshots
 
@@ -103,7 +103,7 @@ The detailed log, in Portuguese, is in [progress/PROGRESS.md](progress/PROGRESS.
 
 | | |
 |---|---|
-| **Device** | Android, **ARM64**. Tested on a Galaxy S23 (Snapdragon 8 Gen 2, Adreno 740, Android 16) |
+| **Device** | Android, **ARM64**. Tested on a Galaxy S23 (Snapdragon 8 Gen 2, Android 16), a Galaxy S25 (Snapdragon 8 Elite, Android 17) and a Galaxy A32 (Helio G80, 4 GB, Android 13; about 30 FPS in a world with the automatic low memory profile) |
 | **Storage** | ~6.5 GB free while installing (2 GB download + 4.2 GB game), ~4.5 GB after, plus ~350 MB for the app and its Java runtime |
 | **Game** | Your Hytale account. The game files are downloaded by the app |
 | **Input** | On-screen gamepad, a Bluetooth/USB controller, or touch as a mouse |
