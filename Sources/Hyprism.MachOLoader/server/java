@@ -64,15 +64,15 @@ while [ "$i" -lt "$n" ]; do
     i=$((i + 1))
 done
 
-# A phone with 4 GB or less: a smaller heap and the collector with the least bookkeeping.
+# A phone with 4 GB or less gets a smaller heap. It keeps G1: with the serial collector a full collection
+# stopped the world for 8 to 10 seconds on a Galaxy A32, and no terrain arrived meanwhile.
 heap=1536M
 start=512M
 gc=g1
 mem=$(awk '/^MemTotal/ {print $2}' "${HYPRISM_MEMINFO:-/proc/meminfo}" 2>/dev/null)
 if [ "${mem:-9999999}" -lt 5000000 ]; then
-    heap=704M
+    heap=768M
     start=256M
-    gc=serial
 fi
 
 if [ "${HYPRISM_SERVER_GC:-$gc}" = serial ]; then
@@ -95,8 +95,10 @@ if [ "${HYPRISM_SERVER_JIT:-c2}" = c1 ]; then
     # Opt-in: the quick compiler only (less compile CPU and code cache; compiled code runs slower).
     opts="$opts -XX:TieredStopAtLevel=1 -XX:CICompilerCount=1 -XX:ReservedCodeCacheSize=48m"
 else
-    opts="$opts -XX:CICompilerCount=2 -XX:ReservedCodeCacheSize=96m"
+    opts="$opts -XX:CICompilerCount=2 -XX:ReservedCodeCacheSize=128m"
 fi
+# New compiled code starts a collection ("CodeCache GC Threshold"); ask for it less often than the default 15%.
+opts="$opts -XX:SweeperThreshold=40"
 # The last two runs' GC log, to tell a busy world from a heap that is too small.
 opts="$opts -Xlog:gc*:file=$H/files/server-gc.log:time,uptime:filecount=2,filesize=4m"
 
