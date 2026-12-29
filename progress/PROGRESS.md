@@ -247,5 +247,25 @@ Referências: [atualização de recursos](https://developer.arm.com/community/ar
 
 - 45 FPS estáveis dentro do mundo no A32 (depois 60) e mais distância de visão.
 - Repetir no S25 com a versão atual, e confirmar #4, #24, #29 e #30 com quem relatou.
-- Pausas longas do servidor com pouca memória (uma coleta levou 10 s durante o carregamento).
-- Linhas coloridas na tela de carregamento do A32.
+
+### Versão 1.1.0
+
+| Problema | Causa | Correção | Conferido |
+| --- | --- | --- | --- |
+| Erro ao sair do mundo | A ponte não tinha `waitid`: o jogo achava que o servidor já fechado ainda rodava, escrevia para ele e caía com `Broken pipe` | `waitid` em `process.c`, com `tests/waitid_test.c` | S25 |
+| Animações não abriam | A 0.8.3 trocou os botões, e o overlay tomava o cursor da roda por um menu e a fechava em 0,3 s | `SelectorWheel.java` segura o botão; o dedo aponta e solta para escolher | S25 |
+| Mochila, mapa e menu com a ação errada | Os botões de gamepad mudaram na 0.8.3 | Vão pelas teclas Tab, M, Esc e P, que não mudaram | S25 (lista de controles do jogo) |
+| Topo das construções cortado | O mundo da 0.8.3 é feito de cubos de 32 blocos e a distância de visão conta para cima; o perfil de pouca memória usava 64 | Passou a 96. Com 128 o mundo aparece inteiro, mas o Android fechou o jogo por memória no A32 | A32 (96 ainda não testado) |
+| "Preparando o mundo novo" não ajudava | A região de pré-geração virou uma caixa 3D; o formato antigo gerava pedaços em alturas erradas | Formato novo, com etapa, tempo e progresso na tela | A32: 512 x 512 m em cerca de 1 min 40 s; S25: 1 km x 1 km em cerca de 1 min 20 s |
+| Pausas de 8 a 10 s sem chegar terreno | Coleta serial de todo o heap a cada crescimento do cache de código | G1 também com pouca memória | A32: até 0,2 s gerando, 1,9 s com o jogo aberto |
+| Launcher gastava um núcleo durante o jogo | Sem superfície, nada dá ritmo às animações | O conteúdo sai da janela em segundo plano; sem Discord no Android | S25: 0% |
+| Teclado encolhia o jogo | A superfície seguia a área visível | Tamanho fixo | A32 e S25 |
+
+No S25, com distância 192, a média foi de 58 FPS (mínima de 51,6) andando por 44 s. No A32, num mundo novo, foram 49 a 51 FPS parado e 37 a 45 andando, com distância 64.
+
+### Falta
+
+- 45 FPS estáveis dentro do mundo no A32 (depois 60), e testar nele a distância 96.
+- Névoa azul dentro de construções: vista no A32 e no S25 no modo Desempenho. O cálculo da luz do sol em um quadro a cada três (`HYPRISM_SUN_FRAMES=3`) ficou desligado por suspeita; a comparação não foi conclusiva porque o personagem andou.
+- Medir o ganho de invalidar os buffers e de limitar os níveis de mipmap.
+- Confirmar #4, #24, #29 e #30 com quem relatou.

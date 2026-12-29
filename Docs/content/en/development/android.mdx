@@ -85,12 +85,14 @@ Useful environment entries:
 | `HYPRISM_GL_FRAME=1` | Logs one frame's render passes every fifteen seconds under `[frame]`: size, draws, vertices, programs, and GPU time |
 | `HYPRISM_GL_MEM=1` | Logs texture and buffer allocations of a megabyte or more under `[glmem]` |
 | `HYPRISM_GL_CALLS=1` | Logs every five seconds how often each GL function is called per frame and its CPU time under `[calls]`, and mipmap and buffer details under `[detail]` |
-| `HYPRISM_TUNE=<file>` | Reads switches from a file once a second to compare effects on the same view: `occlusion=1`, `ao=<samples>`, `mipmaps=<mask>` |
+| `HYPRISM_TUNE=<file>` | Reads switches from a file once a second to compare effects on the same view: `occlusion=1`, `ao=<samples>`, `mipmaps=<mask>`, `invalidate=0`, `sun=<frames>`, `miplevels=<count>` |
 | `HYPRISM_PERSISTENT_BUFFERS=0` | Maps and unmaps large streaming buffers every frame, as the client asks |
 | `HYPRISM_AO_SAMPLES` | Ambient occlusion samples per pixel; the low memory profile uses 0 |
 | `HYPRISM_TEXTURE_HALF=1`, `HYPRISM_ARRAY_HALF=0` | Half-size textures, and the block texture array kept out of it |
 | `HYPRISM_CAMERA_RAY=0` | Keeps the game's own camera ray in the shadow and lighting passes |
 | `HYPRISM_CPU_COMPAT=force` | Uses the replacements for newer instructions even on a CPU that has them |
+
+The launcher's **Graphics** page saves its choices in the `game-settings` preferences (`AndroidGameGraphics.cs`). `SetupActivity` writes the game's own options into `UserData/Settings.json` once per change, so later changes inside the game stay. With less than 5 GB of memory the automatic mode uses 540p, half-size textures, no ambient occlusion, and a view distance of 96.
 
 NativeAOT reads `DOTNET_` values as hexadecimal without a `0x` prefix and silently ignores values it cannot parse.
 
@@ -132,6 +134,7 @@ Device tests link the loader sources into small executables for `adb shell`:
 | --- | --- |
 | `tests/vm_thunks_test.c` | The NativeAOT thunk pool sequence through `vm_allocate`, `vm_remap`, and `mprotect` |
 | `tests/cpu_compat_test.c` | The replacements for LRCPC2 and SHA3 instructions against the real ones; needs a CPU that has them |
+| `tests/waitid_test.c` | How a child that runs, ends, or is killed looks to .NET through `waitid` |
 | `tests/errno_mirror_test.c` | The Darwin errno slot across cleared and failed calls, and `EAGAIN` from a would-block read |
 
 ## Patches {/* #patches */}
