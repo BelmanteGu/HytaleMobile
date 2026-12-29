@@ -55,7 +55,7 @@ public class HytaleActivity extends SDLActivity {
         setEnv("HYPRISM_TEXTURE_HALF", GameSettings.halfTextures(this) ? "1" : null);
         setEnv("HYPRISM_SWAP_INTERVAL", null);
         // The soft shadows in corners take a sixth of a small GPU's frame and are hard to tell from none.
-        setEnv("HYPRISM_AO_SAMPLES", GameSettings.lowMemory(this) ? "0" : null);
+        setEnv("HYPRISM_AO_SAMPLES", GameSettings.ambientOcclusion(this) ? null : "0");
         super.onCreate(savedInstanceState);
         running = true;
         clearLeftoverPregeneration();
@@ -127,6 +127,15 @@ public class HytaleActivity extends SDLActivity {
         GameSurface(android.content.Context context, int bufferHeight) {
             super(context);
             this.bufferHeight = bufferHeight;
+        }
+
+        /**
+         * Fills the screen whatever the buffer's size. A SurfaceView with a fixed size measures itself
+         * by it, and shrank to a corner at the first new layout, when the keyboard opened.
+         */
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            setMeasuredDimension(getDefaultSize(0, widthSpec), getDefaultSize(0, heightSpec));
         }
 
         @Override

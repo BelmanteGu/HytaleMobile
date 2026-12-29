@@ -3138,4 +3138,124 @@ SPDX-License-Identifier: GPL-3.0-only
   <data name="instances.worlds.deleteHint" xml:space="preserve">
     <value>「{0}」とこのワールドのすべてのデータを削除しますか？この操作は元に戻せません</value>
   </data>
+  <data name="settings.gameGraphics.title" xml:space="preserve">
+    <value>グラフィック</value>
+  </data>
+  <data name="settings.gameGraphics.description" xml:space="preserve">
+    <value>画質、解像度、描画距離</value>
+  </data>
+  <data name="settings.gameGraphics.mode" xml:space="preserve">
+    <value>モード</value>
+  </data>
+  <data name="settings.gameGraphics.options" xml:space="preserve">
+    <value>オプション</value>
+  </data>
+  <data name="settings.gameGraphics.applyHint" xml:space="preserve">
+    <value>変更は次回のゲーム起動時に反映されます</value>
+  </data>
+  <data name="settings.gameGraphics.mode.auto" xml:space="preserve">
+    <value>自動</value>
+  </data>
+  <data name="settings.gameGraphics.mode.performance" xml:space="preserve">
+    <value>パフォーマンス</value>
+  </data>
+  <data name="settings.gameGraphics.mode.balanced" xml:space="preserve">
+    <value>バランス</value>
+  </data>
+  <data name="settings.gameGraphics.mode.quality" xml:space="preserve">
+    <value>画質優先</value>
+  </data>
+  <data name="settings.gameGraphics.mode.custom" xml:space="preserve">
+    <value>カスタム</value>
+  </data>
+  <data name="settings.gameGraphics.mode.auto.hint" xml:space="preserve">
+    <value>この端末に合わせて選択</value>
+  </data>
+  <data name="settings.gameGraphics.mode.performance.hint" xml:space="preserve">
+    <value>最高のフレームレート（性能が控えめな端末向け）</value>
+  </data>
+  <data name="settings.gameGraphics.mode.balanced.hint" xml:space="preserve">
+    <value>安定したフレームレートと良好な画質</value>
+  </data>
+  <data name="settings.gameGraphics.mode.quality.hint" xml:space="preserve">
+    <value>最高の画質（高性能な端末向け）</value>
+  </data>
+  <data name="settings.gameGraphics.mode.custom.hint" xml:space="preserve">
+    <value>各項目を自分で設定</value>
+  </data>
+  <data name="settings.gameGraphics.resolution" xml:space="preserve">
+    <value>解像度</value>
+  </data>
+  <data name="settings.gameGraphics.viewDistance" xml:space="preserve">
+    <value>描画距離</value>
+  </data>
+  <data name="settings.gameGraphics.shadows" xml:space="preserve">
+    <value>影</value>
+  </data>
+  <data name="settings.gameGraphics.detail" xml:space="preserve">
+    <value>ワールドの詳細度</value>
+  </data>
+  <data name="settings.gameGraphics.water" xml:space="preserve">
+    <value>水</value>
+  </data>
+  <data name="settings.gameGraphics.bloom" xml:space="preserve">
+    <value>ブルーム</value>
+  </data>
+  <data name="settings.gameGraphics.ambientOcclusion" xml:space="preserve">
+    <value>アンビエントオクルージョン</value>
+  </data>
+  <data name="settings.gameGraphics.antialiasing" xml:space="preserve">
+    <value>アンチエイリアス</value>
+  </data>
+  <data name="settings.gameGraphics.textures" xml:space="preserve">
+    <value>テクスチャ</value>
+  </data>
+  <data name="settings.gameGraphics.resolution.hint" xml:space="preserve">
+    <value>低いほど高速で、メモリ使用量も減ります</value>
+  </data>
+  <data name="settings.gameGraphics.viewDistance.hint" xml:space="preserve">
+    <value>遠くまで表示するほどメモリと処理が必要です。上方向にも適用されるため、低い値では高い建物の上部が表示されません</value>
+  </data>
+  <data name="settings.gameGraphics.shadows.hint" xml:space="preserve">
+    <value>高いほど鮮明で、更新頻度も上がります</value>
+  </data>
+  <data name="settings.gameGraphics.ambientOcclusion.hint" xml:space="preserve">
+    <value>隅の柔らかな陰影。性能が控えめな端末では負荷が高くなります</value>
+  </data>
+  <data name="settings.gameGraphics.textures.hint" xml:space="preserve">
+    <value>軽量テクスチャはメモリ使用量が少なくなります</value>
+  </data>
+  <data name="settings.gameGraphics.blocks" xml:space="preserve">
+    <value>{0} ブロック</value>
+  </data>
+  <data name="settings.gameGraphics.level.screen" xml:space="preserve">
+    <value>画面と同じ</value>
+  </data>
+  <data name="settings.gameGraphics.level.off" xml:space="preserve">
+    <value>オフ</value>
+  </data>
+  <data name="settings.gameGraphics.level.on" xml:space="preserve">
+    <value>オン</value>
+  </data>
+  <data name="settings.gameGraphics.level.light" xml:space="preserve">
+    <value>軽量</value>
+  </data>
+  <data name="settings.gameGraphics.level.full" xml:space="preserve">
+    <value>フル</value>
+  </data>
+  <data name="settings.gameGraphics.level.lowest" xml:space="preserve">
+    <value>最低</value>
+  </data>
+  <data name="settings.gameGraphics.level.low" xml:space="preserve">
+    <value>低</value>
+  </data>
+  <data name="settings.gameGraphics.level.medium" xml:space="preserve">
+    <value>中</value>
+  </data>
+  <data name="settings.gameGraphics.level.high" xml:space="preserve">
+    <value>高</value>
+  </data>
+  <data name="settings.gameGraphics.level.maximum" xml:space="preserve">
+    <value>最高</value>
+  </data>
 </root>

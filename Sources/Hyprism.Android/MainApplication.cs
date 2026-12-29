@@ -39,6 +39,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
             intent.AddFlags(global::Android.Content.ActivityFlags.NewTask);
             context.StartActivity(intent);
         };
+        Hyprism.Desktop.Platform.PlatformActions.GameGraphics = new AndroidGameGraphics();
         Hyprism.Core.Game.Patching.ButlerClient.BundledButlerPath =
             System.IO.Path.Combine(ApplicationInfo!.NativeLibraryDir!, "libpwrapply.so");
         Hyprism.Core.Game.GameInstallationWorkflow.OperationScope = OperationService.Begin;

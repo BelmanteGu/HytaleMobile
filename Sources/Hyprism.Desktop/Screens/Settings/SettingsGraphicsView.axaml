@@ -1,0 +1,55 @@
+<!--
+Copyright (C) 2026 Hyprism Launcher
+SPDX-License-Identifier: GPL-3.0-only
+-->
+
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Hyprism.Desktop.Screens.Settings"
+             xmlns:controls="using:Hyprism.Desktop.Controls"
+             x:Class="Hyprism.Desktop.Screens.Settings.SettingsGraphicsView"
+             x:DataType="vm:SettingsViewModel">
+  <UserControl.Resources>
+    <DataTemplate x:Key="GraphicsChoiceTemplate" x:DataType="vm:SettingChoiceViewModel">
+      <TextBlock Text="{Binding Display}" TextWrapping="NoWrap" VerticalAlignment="Center" />
+    </DataTemplate>
+  </UserControl.Resources>
+  <Panel IsVisible="{Binding IsGraphics}">
+    <StackPanel Spacing="22" DataContext="{Binding Graphics}" x:DataType="vm:GraphicsSettingsViewModel">
+      <StackPanel Spacing="10">
+        <TextBlock Text="{Binding Title}" Classes="settingsCategoryHeading" />
+        <Border Classes="formGroup">
+          <controls:FormRow Classes="last" Label="{Binding ModeLabel}" Hint="{Binding ModeHint}">
+            <controls:FadingComboBox Width="200"
+                                     Classes="uiComboBox"
+                                     ItemsSource="{Binding Modes}"
+                                     ItemTemplate="{StaticResource GraphicsChoiceTemplate}"
+                                     ItemContainerTheme="{StaticResource UiComboBoxItemTheme}"
+                                     SelectedItem="{Binding SelectedMode}" />
+          </controls:FormRow>
+        </Border>
+        <TextBlock Text="{Binding ApplyHint}" Classes="formHint" Margin="4,0" />
+      </StackPanel>
+
+      <StackPanel Spacing="10" IsVisible="{Binding ShowsOptions}">
+        <TextBlock Text="{Binding OptionsTitle}" Classes="settingsCategoryHeading" />
+        <Border Classes="formGroup">
+          <ItemsControl ItemsSource="{Binding Options}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:GraphicsOptionViewModel">
+                <controls:FormRow Classes.last="{Binding IsLast}" Label="{Binding Label}" Hint="{Binding Hint}">
+                  <controls:FadingComboBox Width="200"
+                                           Classes="uiComboBox"
+                                           ItemsSource="{Binding Choices}"
+                                           ItemTemplate="{StaticResource GraphicsChoiceTemplate}"
+                                           ItemContainerTheme="{StaticResource UiComboBoxItemTheme}"
+                                           SelectedItem="{Binding Selected}" />
+                </controls:FormRow>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Border>
+      </StackPanel>
+    </StackPanel>
+  </Panel>
+</UserControl>

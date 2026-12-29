@@ -3138,4 +3138,124 @@ Potrebbe essere necessario reinstallare il gioco se si cambia drive</value>
   <data name="instances.worlds.deleteHint" xml:space="preserve">
     <value>Eliminare «{0}» e tutti i dati di questo mondo? Questa azione non può essere annullata</value>
   </data>
+  <data name="settings.gameGraphics.title" xml:space="preserve">
+    <value>Grafica</value>
+  </data>
+  <data name="settings.gameGraphics.description" xml:space="preserve">
+    <value>Qualità, risoluzione e distanza visiva</value>
+  </data>
+  <data name="settings.gameGraphics.mode" xml:space="preserve">
+    <value>Modalità</value>
+  </data>
+  <data name="settings.gameGraphics.options" xml:space="preserve">
+    <value>Opzioni</value>
+  </data>
+  <data name="settings.gameGraphics.applyHint" xml:space="preserve">
+    <value>Le modifiche si applicano al prossimo avvio del gioco</value>
+  </data>
+  <data name="settings.gameGraphics.mode.auto" xml:space="preserve">
+    <value>Automatica</value>
+  </data>
+  <data name="settings.gameGraphics.mode.performance" xml:space="preserve">
+    <value>Prestazioni</value>
+  </data>
+  <data name="settings.gameGraphics.mode.balanced" xml:space="preserve">
+    <value>Bilanciata</value>
+  </data>
+  <data name="settings.gameGraphics.mode.quality" xml:space="preserve">
+    <value>Qualità</value>
+  </data>
+  <data name="settings.gameGraphics.mode.custom" xml:space="preserve">
+    <value>Personalizzata</value>
+  </data>
+  <data name="settings.gameGraphics.mode.auto.hint" xml:space="preserve">
+    <value>Scelta per questo dispositivo</value>
+  </data>
+  <data name="settings.gameGraphics.mode.performance.hint" xml:space="preserve">
+    <value>Più fotogrammi al secondo, per telefoni modesti</value>
+  </data>
+  <data name="settings.gameGraphics.mode.balanced.hint" xml:space="preserve">
+    <value>Buona immagine con fotogrammi stabili</value>
+  </data>
+  <data name="settings.gameGraphics.mode.quality.hint" xml:space="preserve">
+    <value>Immagine migliore, per telefoni potenti</value>
+  </data>
+  <data name="settings.gameGraphics.mode.custom.hint" xml:space="preserve">
+    <value>Scegli tu ogni opzione</value>
+  </data>
+  <data name="settings.gameGraphics.resolution" xml:space="preserve">
+    <value>Risoluzione</value>
+  </data>
+  <data name="settings.gameGraphics.viewDistance" xml:space="preserve">
+    <value>Distanza visiva</value>
+  </data>
+  <data name="settings.gameGraphics.shadows" xml:space="preserve">
+    <value>Ombre</value>
+  </data>
+  <data name="settings.gameGraphics.detail" xml:space="preserve">
+    <value>Dettaglio del mondo</value>
+  </data>
+  <data name="settings.gameGraphics.water" xml:space="preserve">
+    <value>Acqua</value>
+  </data>
+  <data name="settings.gameGraphics.bloom" xml:space="preserve">
+    <value>Bagliore</value>
+  </data>
+  <data name="settings.gameGraphics.ambientOcclusion" xml:space="preserve">
+    <value>Occlusione ambientale</value>
+  </data>
+  <data name="settings.gameGraphics.antialiasing" xml:space="preserve">
+    <value>Antialiasing</value>
+  </data>
+  <data name="settings.gameGraphics.textures" xml:space="preserve">
+    <value>Texture</value>
+  </data>
+  <data name="settings.gameGraphics.resolution.hint" xml:space="preserve">
+    <value>Più bassa è più veloce e usa meno memoria</value>
+  </data>
+  <data name="settings.gameGraphics.viewDistance.hint" xml:space="preserve">
+    <value>Vedere più lontano richiede più memoria e calcolo. Conta anche verso l’alto: un valore basso nasconde la cima degli edifici alti</value>
+  </data>
+  <data name="settings.gameGraphics.shadows.hint" xml:space="preserve">
+    <value>I livelli alti sono più nitidi e si aggiornano più spesso</value>
+  </data>
+  <data name="settings.gameGraphics.ambientOcclusion.hint" xml:space="preserve">
+    <value>Ombreggiatura morbida negli angoli, pesante sui telefoni modesti</value>
+  </data>
+  <data name="settings.gameGraphics.textures.hint" xml:space="preserve">
+    <value>Le texture leggere usano meno memoria</value>
+  </data>
+  <data name="settings.gameGraphics.blocks" xml:space="preserve">
+    <value>{0} blocchi</value>
+  </data>
+  <data name="settings.gameGraphics.level.screen" xml:space="preserve">
+    <value>Schermo</value>
+  </data>
+  <data name="settings.gameGraphics.level.off" xml:space="preserve">
+    <value>Disattivato</value>
+  </data>
+  <data name="settings.gameGraphics.level.on" xml:space="preserve">
+    <value>Attivato</value>
+  </data>
+  <data name="settings.gameGraphics.level.light" xml:space="preserve">
+    <value>Leggere</value>
+  </data>
+  <data name="settings.gameGraphics.level.full" xml:space="preserve">
+    <value>Complete</value>
+  </data>
+  <data name="settings.gameGraphics.level.lowest" xml:space="preserve">
+    <value>Minimo</value>
+  </data>
+  <data name="settings.gameGraphics.level.low" xml:space="preserve">
+    <value>Basso</value>
+  </data>
+  <data name="settings.gameGraphics.level.medium" xml:space="preserve">
+    <value>Medio</value>
+  </data>
+  <data name="settings.gameGraphics.level.high" xml:space="preserve">
+    <value>Alto</value>
+  </data>
+  <data name="settings.gameGraphics.level.maximum" xml:space="preserve">
+    <value>Massimo</value>
+  </data>
 </root>

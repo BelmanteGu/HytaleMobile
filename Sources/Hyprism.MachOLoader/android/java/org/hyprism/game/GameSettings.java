@@ -21,8 +21,10 @@ final class GameSettings {
     private GameSettings() {
     }
 
+    // The launcher writes these too, from its own process (AndroidGameGraphics.cs).
+    @SuppressWarnings("deprecation")
     private static SharedPreferences prefs(Context c) {
-        return c.getApplicationContext().getSharedPreferences("game-settings", Context.MODE_PRIVATE);
+        return c.getApplicationContext().getSharedPreferences("game-settings", Context.MODE_MULTI_PROCESS);
     }
 
     /** A phone sold with 4 GB or less, where the game and the world server do not fit at desktop settings. */
@@ -50,6 +52,23 @@ final class GameSettings {
 
     static boolean halfTextures(Context c) {
         return prefs(c).getBoolean("halfTextures", lowMemory(c));
+    }
+
+    /** The soft shading in corners: some 5 ms of every frame on a Mali-G52. */
+    static boolean ambientOcclusion(Context c) {
+        return prefs(c).getBoolean("ambientOcclusion", !lowMemory(c));
+    }
+
+    /**
+     * The launcher's graphics options not yet written into the game's settings: null when there are none,
+     * empty when the player went back to the automatic mode.
+     */
+    static String pendingGraphics(Context c) {
+        return prefs(c).getBoolean("graphicsPending", false) ? prefs(c).getString("graphicsOptions", "{}") : null;
+    }
+
+    static void graphicsApplied(Context c) {
+        prefs(c).edit().putBoolean("graphicsPending", false).commit();
     }
 
     static boolean pregenerate(Context c) {

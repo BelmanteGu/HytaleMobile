@@ -3138,4 +3138,124 @@ SPDX-License-Identifier: GPL-3.0-only
   <data name="instances.worlds.deleteHint" xml:space="preserve">
     <value>「{0}」 및 이 월드의 모든 데이터를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다</value>
   </data>
+  <data name="settings.gameGraphics.title" xml:space="preserve">
+    <value>그래픽</value>
+  </data>
+  <data name="settings.gameGraphics.description" xml:space="preserve">
+    <value>품질, 해상도, 시야 거리</value>
+  </data>
+  <data name="settings.gameGraphics.mode" xml:space="preserve">
+    <value>모드</value>
+  </data>
+  <data name="settings.gameGraphics.options" xml:space="preserve">
+    <value>옵션</value>
+  </data>
+  <data name="settings.gameGraphics.applyHint" xml:space="preserve">
+    <value>변경 사항은 다음에 게임을 시작할 때 적용됩니다</value>
+  </data>
+  <data name="settings.gameGraphics.mode.auto" xml:space="preserve">
+    <value>자동</value>
+  </data>
+  <data name="settings.gameGraphics.mode.performance" xml:space="preserve">
+    <value>성능</value>
+  </data>
+  <data name="settings.gameGraphics.mode.balanced" xml:space="preserve">
+    <value>균형</value>
+  </data>
+  <data name="settings.gameGraphics.mode.quality" xml:space="preserve">
+    <value>품질</value>
+  </data>
+  <data name="settings.gameGraphics.mode.custom" xml:space="preserve">
+    <value>사용자 지정</value>
+  </data>
+  <data name="settings.gameGraphics.mode.auto.hint" xml:space="preserve">
+    <value>이 기기에 맞게 선택됨</value>
+  </data>
+  <data name="settings.gameGraphics.mode.performance.hint" xml:space="preserve">
+    <value>가장 높은 프레임 속도, 저사양 휴대폰용</value>
+  </data>
+  <data name="settings.gameGraphics.mode.balanced.hint" xml:space="preserve">
+    <value>안정적인 프레임 속도와 좋은 화질</value>
+  </data>
+  <data name="settings.gameGraphics.mode.quality.hint" xml:space="preserve">
+    <value>최고의 화질, 고성능 휴대폰용</value>
+  </data>
+  <data name="settings.gameGraphics.mode.custom.hint" xml:space="preserve">
+    <value>각 옵션을 직접 선택</value>
+  </data>
+  <data name="settings.gameGraphics.resolution" xml:space="preserve">
+    <value>해상도</value>
+  </data>
+  <data name="settings.gameGraphics.viewDistance" xml:space="preserve">
+    <value>시야 거리</value>
+  </data>
+  <data name="settings.gameGraphics.shadows" xml:space="preserve">
+    <value>그림자</value>
+  </data>
+  <data name="settings.gameGraphics.detail" xml:space="preserve">
+    <value>월드 세부 수준</value>
+  </data>
+  <data name="settings.gameGraphics.water" xml:space="preserve">
+    <value>물</value>
+  </data>
+  <data name="settings.gameGraphics.bloom" xml:space="preserve">
+    <value>블룸</value>
+  </data>
+  <data name="settings.gameGraphics.ambientOcclusion" xml:space="preserve">
+    <value>주변 폐색</value>
+  </data>
+  <data name="settings.gameGraphics.antialiasing" xml:space="preserve">
+    <value>안티앨리어싱</value>
+  </data>
+  <data name="settings.gameGraphics.textures" xml:space="preserve">
+    <value>텍스처</value>
+  </data>
+  <data name="settings.gameGraphics.resolution.hint" xml:space="preserve">
+    <value>낮을수록 빠르고 메모리를 적게 사용합니다</value>
+  </data>
+  <data name="settings.gameGraphics.viewDistance.hint" xml:space="preserve">
+    <value>멀리 볼수록 메모리와 처리 능력이 더 필요합니다. 위쪽에도 적용되므로 값이 낮으면 높은 건물의 꼭대기가 보이지 않습니다</value>
+  </data>
+  <data name="settings.gameGraphics.shadows.hint" xml:space="preserve">
+    <value>높을수록 선명하고 더 자주 갱신됩니다</value>
+  </data>
+  <data name="settings.gameGraphics.ambientOcclusion.hint" xml:space="preserve">
+    <value>모서리의 부드러운 음영이며 저사양 휴대폰에서는 부담이 큽니다</value>
+  </data>
+  <data name="settings.gameGraphics.textures.hint" xml:space="preserve">
+    <value>가벼운 텍스처는 메모리를 적게 사용합니다</value>
+  </data>
+  <data name="settings.gameGraphics.blocks" xml:space="preserve">
+    <value>{0}블록</value>
+  </data>
+  <data name="settings.gameGraphics.level.screen" xml:space="preserve">
+    <value>화면</value>
+  </data>
+  <data name="settings.gameGraphics.level.off" xml:space="preserve">
+    <value>끄기</value>
+  </data>
+  <data name="settings.gameGraphics.level.on" xml:space="preserve">
+    <value>켜기</value>
+  </data>
+  <data name="settings.gameGraphics.level.light" xml:space="preserve">
+    <value>가벼움</value>
+  </data>
+  <data name="settings.gameGraphics.level.full" xml:space="preserve">
+    <value>전체</value>
+  </data>
+  <data name="settings.gameGraphics.level.lowest" xml:space="preserve">
+    <value>최저</value>
+  </data>
+  <data name="settings.gameGraphics.level.low" xml:space="preserve">
+    <value>낮음</value>
+  </data>
+  <data name="settings.gameGraphics.level.medium" xml:space="preserve">
+    <value>중간</value>
+  </data>
+  <data name="settings.gameGraphics.level.high" xml:space="preserve">
+    <value>높음</value>
+  </data>
+  <data name="settings.gameGraphics.level.maximum" xml:space="preserve">
+    <value>최고</value>
+  </data>
 </root>

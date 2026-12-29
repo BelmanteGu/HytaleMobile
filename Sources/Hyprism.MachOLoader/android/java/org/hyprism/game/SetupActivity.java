@@ -52,6 +52,7 @@ public class SetupActivity extends Activity {
         Thread worker = new Thread(() -> {
             try {
                 setup.run();
+                applyGraphicsOptions();
                 applyLowMemoryProfile();
                 applyRenderHeight();
                 java.io.File world = worldToPregenerate();
@@ -86,7 +87,7 @@ public class SetupActivity extends Activity {
             org.json.JSONObject json = new org.json.JSONObject(new String(
                 java.nio.file.Files.readAllBytes(settings.toPath()), java.nio.charset.StandardCharsets.UTF_8));
             org.json.JSONObject r = json.getJSONObject("RenderingSettings");
-            r.put("ViewDistance", Math.min(64, r.optInt("ViewDistance", 64)));
+            r.put("ViewDistance", Math.min(96, r.optInt("ViewDistance", 96)));
             r.put("UseAntiAliasing", false);
             r.put("Bloom", 0);
             java.nio.file.Files.write(settings.toPath(), json.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -94,6 +95,53 @@ public class SetupActivity extends Activity {
             Log.i("HytaleSetup", "low memory profile applied");
         } catch (Exception e) {
             Log.w("HytaleSetup", "low memory profile not applied: " + e);
+        }
+    }
+
+    private static org.json.JSONObject readJson(java.io.File file) throws Exception {
+        return new org.json.JSONObject(new String(
+            java.nio.file.Files.readAllBytes(file.toPath()), java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private static void writeJson(java.io.File file, org.json.JSONObject json) throws Exception {
+        java.nio.file.Files.write(file.toPath(), json.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /** Writes the launcher's graphics options into the game's settings, once after each change. */
+    private void applyGraphicsOptions() {
+        String pending = GameSettings.pendingGraphics(this);
+        java.io.File settings = new java.io.File(getExternalFilesDir(null), "UserData/Settings.json");
+        if (pending == null || !settings.isFile())
+            return; // the game writes the file on its first run; the options wait for the next one
+        try {
+            org.json.JSONObject options = new org.json.JSONObject(pending);
+            org.json.JSONObject json = readJson(settings);
+            org.json.JSONObject r = json.getJSONObject("RenderingSettings");
+            // The player's own settings from before the first mode, for the way back to the automatic one.
+            java.io.File player = new java.io.File(getFilesDir(), "graphics.player");
+            if (options.length() == 0) {
+                if (player.isFile()) {
+                    json.put("RenderingSettings", readJson(player).put("RenderScale", r.opt("RenderScale")));
+                    writeJson(settings, json);
+                    player.delete();
+                }
+                new java.io.File(getFilesDir(), "lowmemory.applied").delete(); // pick again for this device
+            } else {
+                if (!player.exists())
+                    writeJson(player, r);
+                r.put("ViewDistance", options.getInt("viewDistance"));
+                r.put("Shadows", options.getInt("shadows"));
+                r.put("Lod", options.getInt("detail"));
+                r.put("Water", options.getInt("water"));
+                r.put("Bloom", options.getInt("bloom"));
+                r.put("UseAntiAliasing", options.getInt("antialiasing") != 0);
+                writeJson(settings, json);
+                java.nio.file.Files.write(new java.io.File(getFilesDir(), "lowmemory.applied").toPath(), new byte[0]);
+            }
+            GameSettings.graphicsApplied(this);
+            Log.i("HytaleSetup", "graphics options applied: " + pending);
+        } catch (Exception e) {
+            Log.w("HytaleSetup", "graphics options not applied: " + e);
         }
     }
 
