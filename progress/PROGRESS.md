@@ -219,6 +219,24 @@ Trocas feitas ao vivo, no mesmo quadro e na mesma sessão (o FPS muda com a hora
 - **Texturas de blocos:** na 0.8 viraram camadas de uma textura só (8192x1556x4, 194 MB); vão pela metade. As de personagens ficam no tamanho original em 16 bits, porque a metade quebrava os contornos.
 - **Launcher:** fecha enquanto o jogo roda, só no perfil de pouca memória.
 
+### Estudo: para onde vai o quadro no A32
+
+O custo não está no jogo, e sim em dar ordens à GPU: num quadro de uns 35 ms, 29 ms foram em chamadas OpenGL (`HYPRISM_GL_CALLS=1`, vista aberta, recém-entrado no mundo).
+
+| Chamada | Vezes por quadro | Tempo |
+| --- | --- | --- |
+| `glBindFramebuffer` | 28 | 8,1 ms |
+| `glUnmapBuffer` | 8 | 4,4 ms |
+| `glDrawArrays` (tela cheia) | 30 | 4,1 ms |
+| `glGenerateMipmap` | 4 | 3,8 ms |
+| `glDrawElements` | 39 | 1,6 ms |
+
+- **Buffer de 24 MB (corrigido):** a cada quadro o cliente mapeia o buffer inteiro sem sincronizar, escreve um pouco e desmapeia. O driver Mali limpa o cache dos 24 MB a cada vez (3,3 a 4,4 ms). `gl_buffers.c` o mantém mapeado com memória coerente: 0,15 ms.
+- **Mipmaps:** oclusão do sol (512x256), brilho da cena (256x1), e duas imagens de 600x270. Cada nível é um passe. Falta medir sem cada uma com a câmera parada.
+- **28 telas por quadro:** a ARM recomenda juntar passes e descartar o que não será lido (`glInvalidateFramebuffer`). É o maior custo que resta.
+
+Referências: [atualização de recursos](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/mali-performance-6-efficiently-updating-dynamic-resources) e [framebuffers](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/mali-performance-2-how-to-correctly-handle-framebuffers) em GPUs Mali.
+
 ### O que não funcionou
 
 - Redução das sombras, cópias de cascata, nuvens e `GL_DEPTH_CLAMP`: nenhum era a causa da sombra que andava.

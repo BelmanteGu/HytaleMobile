@@ -84,7 +84,9 @@ Useful environment entries:
 | `HYPRISM_PERF=1` | Logs the frame rate and frame times every two seconds under `[perf]` |
 | `HYPRISM_GL_FRAME=1` | Logs one frame's render passes every fifteen seconds under `[frame]`: size, draws, vertices, programs, and GPU time |
 | `HYPRISM_GL_MEM=1` | Logs texture and buffer allocations of a megabyte or more under `[glmem]` |
-| `HYPRISM_TUNE=<file>` | Reads switches from a file once a second to compare effects on the same view: `occlusion=1`, `ao=<samples>` |
+| `HYPRISM_GL_CALLS=1` | Logs every five seconds how often each GL function is called per frame and its CPU time under `[calls]`, and mipmap and buffer details under `[detail]` |
+| `HYPRISM_TUNE=<file>` | Reads switches from a file once a second to compare effects on the same view: `occlusion=1`, `ao=<samples>`, `mipmaps=<mask>` |
+| `HYPRISM_PERSISTENT_BUFFERS=0` | Maps and unmaps large streaming buffers every frame, as the client asks |
 | `HYPRISM_AO_SAMPLES` | Ambient occlusion samples per pixel; the low memory profile uses 0 |
 | `HYPRISM_TEXTURE_HALF=1`, `HYPRISM_ARRAY_HALF=0` | Half-size textures, and the block texture array kept out of it |
 | `HYPRISM_CAMERA_RAY=0` | Keeps the game's own camera ray in the shadow and lighting passes |
