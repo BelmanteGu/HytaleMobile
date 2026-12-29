@@ -9,7 +9,9 @@ native/linux-x64/*.so from the jar. This rewrites their "amd64" constant to
 RocksDbNative needs no patch: it honours -Drocksdb.lib.path.
 HytaleServer's constructor calls Netty's Quic.ensureAvailability(), whose
 native library exists only for glibc; with the QUICHE transport Netty QUIC is
-not used, so that call becomes three NOPs.
+not used, so that call becomes three NOPs. From 0.8 the constructor no longer
+makes that call and the quiche constant is in QuichePlatform. From 0.8.3 the
+jar supports Linux arm64, so only the two libraries in native/linux-arm64 change.
 
     patch-server-jar.py <in.jar> <out.jar> <libzstd.so> <libquiche.so>
 """
@@ -17,10 +19,10 @@ import struct
 import sys
 import zipfile
 
-PATCHED_CLASSES = {
-    "com/hypixel/hytale/protocol/io/ZstdNative.class",
-    "com/hypixel/hytale/lib/quiche/QuicheNative.class",
-}
+ZSTD_CLASS = "com/hypixel/hytale/protocol/io/ZstdNative.class"
+QUICHE_CLASS = "com/hypixel/hytale/lib/quiche/QuicheNative.class"
+# From 0.8 the platform check lives here; an unsupported one falls back to Netty QUIC.
+QUICHE_PLATFORM_CLASS = "com/hypixel/hytale/lib/quiche/QuichePlatform.class"
 
 
 def rewrite_utf8(data: bytes, old: str, new: str) -> bytes:
@@ -84,30 +86,38 @@ SERVER_CLASS = "com/hypixel/hytale/server/core/HytaleServer.class"
 
 def main() -> None:
     src, dst, zstd, quiche = sys.argv[1:5]
-    replacements = {
-        "native/linux-x64/libzstd.so": open(zstd, "rb").read(),
-        "native/linux-x64/libquiche.so": open(quiche, "rb").read(),
-    }
     done = set()
     with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
+        names = set(zin.namelist())
+        # The server supports Linux arm64 itself from 0.8.3: only the libraries change.
+        arm64 = "native/linux-arm64/libquiche.so" in names
+        folder = "native/linux-arm64/" if arm64 else "native/linux-x64/"
+        replacements = {
+            folder + "libzstd.so": open(zstd, "rb").read(),
+            folder + "libquiche.so": open(quiche, "rb").read(),
+        }
+        split = arm64 or QUICHE_PLATFORM_CLASS in names
+        patched = set() if arm64 else {ZSTD_CLASS, QUICHE_PLATFORM_CLASS if split else QUICHE_CLASS}
         for item in zin.infolist():
             data = zin.read(item.filename)
-            if item.filename in PATCHED_CLASSES:
+            if item.filename in patched:
                 data = rewrite_utf8(data, "amd64", "aarch64")
                 done.add(item.filename)
-            elif item.filename == SERVER_CLASS:
+            elif not split and item.filename == SERVER_CLASS:
                 if data.count(QUIC_CHECK) != 1:
                     raise SystemExit("Quic.ensureAvailability call not found once")
                 data = data.replace(QUIC_CHECK, QUIC_CHECK_NOP)
                 done.add(item.filename)
             elif item.filename == STORE_CLASS:
-                data = rewrite_long(data, 33333333, 1000000000)
-                done.add(item.filename)
+                try:
+                    data = rewrite_long(data, 33333333, 1000000000)
+                except SystemExit as e:  # only saves memory and CPU
+                    print(f"server metrics left as they are: {e}")
             elif item.filename in replacements:
                 data = replacements[item.filename]
                 done.add(item.filename)
             zout.writestr(item, data)
-    missing = (PATCHED_CLASSES | set(replacements) | {SERVER_CLASS, STORE_CLASS}) - done
+    missing = (patched | set(replacements) | (set() if split else {SERVER_CLASS})) - done
     if missing:
         raise SystemExit(f"entries not found: {sorted(missing)}")
     print(f"wrote {dst}")
