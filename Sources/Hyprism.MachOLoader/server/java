@@ -64,12 +64,23 @@ while [ "$i" -lt "$n" ]; do
     i=$((i + 1))
 done
 
-if [ "${HYPRISM_SERVER_GC:-g1}" = serial ]; then
+# A phone with 4 GB or less: a smaller heap and the collector with the least bookkeeping.
+heap=1536M
+start=512M
+gc=g1
+mem=$(awk '/^MemTotal/ {print $2}' "${HYPRISM_MEMINFO:-/proc/meminfo}" 2>/dev/null)
+if [ "${mem:-9999999}" -lt 5000000 ]; then
+    heap=704M
+    start=256M
+    gc=serial
+fi
+
+if [ "${HYPRISM_SERVER_GC:-$gc}" = serial ]; then
     # Opt-in: no concurrent GC threads and ~50 MB less GC bookkeeping, but a full collection of a
     # 600-800 MB heap stops the world server for a moment.
-    opts="-XX:+UseSerialGC -Xms256M -Xmx${HYPRISM_SERVER_HEAP:-1536M} -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=40"
+    opts="-XX:+UseSerialGC -Xms256M -Xmx${HYPRISM_SERVER_HEAP:-$heap} -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=40"
 else
-    opts="-XX:+UseG1GC -Xms512M -Xmx${HYPRISM_SERVER_HEAP:-1536M}"
+    opts="-XX:+UseG1GC -Xms$start -Xmx${HYPRISM_SERVER_HEAP:-$heap}"
     opts="$opts -XX:-G1UseAdaptiveIHOP -XX:InitiatingHeapOccupancyPercent=70 -XX:G1ReservePercent=10"
     # Chunk data arrays over half a region are "humongous" objects, which start marking cycles early
     # and waste the rest of their regions; with 1 MB regions the S23's GC log showed 60-90 of them.

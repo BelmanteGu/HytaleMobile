@@ -52,6 +52,7 @@ public class SetupActivity extends Activity {
         Thread worker = new Thread(() -> {
             try {
                 setup.run();
+                applyLowMemoryProfile();
                 applyRenderHeight();
                 java.io.File world = worldToPregenerate();
                 runOnUiThread(() -> {
@@ -69,6 +70,31 @@ public class SetupActivity extends Activity {
             }
         }, "HytaleSetup");
         worker.start();
+    }
+
+    /**
+     * Once on a phone with little memory, lowers the game's own settings that cost the most of it: the
+     * game starts at a view distance of 192 on every phone, and on a Galaxy A32 (4 GB) Android closed
+     * it for memory as the first world appeared. The player can raise them again in the game.
+     */
+    private void applyLowMemoryProfile() {
+        java.io.File settings = new java.io.File(getExternalFilesDir(null), "UserData/Settings.json");
+        java.io.File done = new java.io.File(getFilesDir(), "lowmemory.applied");
+        if (done.exists() || !settings.isFile() || !GameSettings.lowMemory(this))
+            return;
+        try {
+            org.json.JSONObject json = new org.json.JSONObject(new String(
+                java.nio.file.Files.readAllBytes(settings.toPath()), java.nio.charset.StandardCharsets.UTF_8));
+            org.json.JSONObject r = json.getJSONObject("RenderingSettings");
+            r.put("ViewDistance", Math.min(64, r.optInt("ViewDistance", 64)));
+            r.put("UseAntiAliasing", false);
+            r.put("Bloom", 0);
+            java.nio.file.Files.write(settings.toPath(), json.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            java.nio.file.Files.write(done.toPath(), new byte[0]);
+            Log.i("HytaleSetup", "low memory profile applied");
+        } catch (Exception e) {
+            Log.w("HytaleSetup", "low memory profile not applied: " + e);
+        }
     }
 
     /** The height the 3D view is drawn at comes from the in-game panel (0: the game's own render scale). */
@@ -97,6 +123,8 @@ public class SetupActivity extends Activity {
                 android.graphics.Point size = new android.graphics.Point();
                 getWindowManager().getDefaultDisplay().getRealSize(size);
                 int screen = Math.min(size.x, size.y);
+                if (GameSettings.surfaceHeight(this) > 0)
+                    screen = Math.min(screen, GameSettings.surfaceHeight(this));
                 wanted = Math.max(10, Math.min(100, Math.round(100f * height / screen)));
                 if (!saved.exists())
                     java.nio.file.Files.write(saved.toPath(), String.valueOf(current).getBytes());

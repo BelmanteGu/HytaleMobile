@@ -25,8 +25,23 @@ final class GameSettings {
         return c.getApplicationContext().getSharedPreferences("game-settings", Context.MODE_PRIVATE);
     }
 
+    /** A phone sold with 4 GB or less, where the game and the world server do not fit at desktop settings. */
+    static boolean lowMemory(Context c) {
+        android.app.ActivityManager.MemoryInfo info = new android.app.ActivityManager.MemoryInfo();
+        ((android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(info);
+        return info.totalMem < 5_000_000_000L;
+    }
+
+    /**
+     * Height the whole game is drawn at and scaled up from by the display; 0 is the screen's own. The
+     * game keeps some thirty screen-sized buffers whatever its render scale: hundreds of megabytes at 1080p.
+     */
+    static int surfaceHeight(Context c) {
+        return prefs(c).getInt("surfaceHeight", lowMemory(c) ? 540 : 0);
+    }
+
     static int renderHeight(Context c) {
-        return prefs(c).getInt("renderHeight", 0);
+        return prefs(c).getInt("renderHeight", lowMemory(c) ? 540 : 0);
     }
 
     static boolean batterySaver(Context c) {
@@ -34,7 +49,7 @@ final class GameSettings {
     }
 
     static boolean halfTextures(Context c) {
-        return prefs(c).getBoolean("halfTextures", false);
+        return prefs(c).getBoolean("halfTextures", lowMemory(c));
     }
 
     static boolean pregenerate(Context c) {

@@ -54,9 +54,13 @@ public class HytaleActivity extends SDLActivity {
         batterySaver = GameSettings.batterySaver(this);
         setEnv("HYPRISM_TEXTURE_HALF", GameSettings.halfTextures(this) ? "1" : null);
         setEnv("HYPRISM_SWAP_INTERVAL", null);
+        // The soft shadows in corners take a sixth of a small GPU's frame and are hard to tell from none.
+        setEnv("HYPRISM_AO_SAMPLES", GameSettings.lowMemory(this) ? "0" : null);
         super.onCreate(savedInstanceState);
         running = true;
         clearLeftoverPregeneration();
+        if (GameSettings.lowMemory(this))
+            closeLauncher();
         // Draw under the camera cutout instead of leaving a black bar.
         getWindow().getAttributes().layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -93,6 +97,67 @@ public class HytaleActivity extends SDLActivity {
         restart.putExtra(RestartActivity.NEXT_EXTRA, next);
         restart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(restart);
+    }
+
+    /**
+     * The launcher's process (.NET and its interface) sits behind the game holding memory a small phone
+     * needs. Its screen stays in the app's task, so Android starts it again when the game closes.
+     */
+    private void closeLauncher() {
+        android.app.ActivityManager manager = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        java.util.List<android.app.ActivityManager.RunningAppProcessInfo> processes = manager.getRunningAppProcesses();
+        if (processes == null)
+            return;
+        for (android.app.ActivityManager.RunningAppProcessInfo process : processes)
+            if (process.processName.equals(getPackageName())) {
+                Log.i("HytaleHost", "closing the launcher to free its memory");
+                android.os.Process.killProcess(process.pid);
+            }
+    }
+
+    @Override
+    protected org.libsdl.app.SDLSurface createSDLSurface(android.content.Context context) {
+        return new GameSurface(context, GameSettings.surfaceHeight(context));
+    }
+
+    /** SDL's surface with a buffer of a fixed height that the display scales to the screen. */
+    private static final class GameSurface extends org.libsdl.app.SDLSurface {
+        private final int bufferHeight;
+
+        GameSurface(android.content.Context context, int bufferHeight) {
+            super(context);
+            this.bufferHeight = bufferHeight;
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+            super.onSizeChanged(w, h, oldW, oldH);
+            if (bufferHeight > 0 && w > h && h > bufferHeight)
+                getHolder().setFixedSize(Math.round((float) w * bufferHeight / h) & ~1, bufferHeight);
+        }
+
+        /** Touches arrive in screen pixels, and SDL divides them by the buffer's size. */
+        @Override
+        public boolean onTouch(android.view.View v, android.view.MotionEvent event) {
+            if (getWidth() == 0 || mWidth <= 1 || mWidth == getWidth())
+                return super.onTouch(v, event);
+            android.view.MotionEvent scaled = android.view.MotionEvent.obtain(event);
+            android.graphics.Matrix matrix = new android.graphics.Matrix();
+            matrix.setScale(mWidth / getWidth(), mHeight / getHeight());
+            scaled.transform(matrix);
+            boolean handled = super.onTouch(v, scaled);
+            scaled.recycle();
+            return handled;
+        }
+    }
+
+    /**
+     * SDL asks for the user's orientation when the client creates its resizable window, which stands
+     * the game up on a phone with auto-rotate off. The game is always played in landscape.
+     */
+    @Override
+    public void setOrientationBis(int w, int h, boolean resizable, String hint) {
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }
 
     @Override
