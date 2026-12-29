@@ -19,6 +19,9 @@
 #include "gl_tune.h"
 #include "macho.h"
 
+static int g_mipmap_mask = -1, g_mipmap_index;
+static unsigned g_detail_frame;
+
 // HYPRISM_GL_MEM=1 logs every texture and buffer allocation of a megabyte or more, to see what the
 // graphics memory goes to. Sizes are the game's, before this file makes any smaller.
 void note_memory(const char *what, GLint level, GLenum internal, GLsizei w, GLsizei h, GLsizei d, GLsizei levels)
@@ -190,14 +193,21 @@ static void read_switches(void)
             g_skip_occlusion = !v;
         else if (sscanf(line, "ao=%d", &v) == 1)
             g_ao_samples = v;
+        else if (sscanf(line, "mipmaps=%d", &v) == 1)
+            g_mipmap_mask = v;
     }
     if (f)
         fclose(f);
 }
 
 /// Called once per presented frame.
+void gl_calls_frame(void);
+
 void gl_tune_frame(void)
 {
+    g_mipmap_index = 0;
+    g_detail_frame++;
+    gl_calls_frame();
     frame_recorder();
     read_switches();
     if (g_profile <= 0)
@@ -353,8 +363,74 @@ static void w_BufferData(GLenum target, GLsizeiptr size, const void *data, GLenu
     real_BufferData(target, size, data, usage);
 }
 
+// The mipmaps and buffer mappings of one frame in every three hundred, with HYPRISM_GL_CALLS, and
+// "mipmaps=<mask>" in the switches to leave out the n-th generation of each frame.
+static void (*real_GenerateMipmap)(GLenum);
+static void *(*real_MapBufferRange)(GLenum, GLintptr, GLsizeiptr, GLbitfield);
+static GLboolean (*real_UnmapBuffer)(GLenum);
+static void (*q_GetTexLevelParameteriv)(GLenum, GLint, GLenum, GLint *);
+
+static double now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000.0 + t.tv_nsec / 1e6;
+}
+
+static void w_GenerateMipmap(GLenum target)
+{
+    int index = g_mipmap_index++, skip = index < 31 && !(g_mipmap_mask & 1 << index);
+    double start = now_ms();
+    if (!skip)
+        real_GenerateMipmap(target);
+    if (g_detail_frame % 300 == 299) {
+        GLint w = 0, h = 0, format = 0;
+        if (!q_GetTexLevelParameteriv)
+            *(void **)&q_GetTexLevelParameteriv = dlsym(dlopen("libGLESv3.so", RTLD_NOW), "glGetTexLevelParameteriv");
+        if (q_GetTexLevelParameteriv && target == GL_TEXTURE_2D) {
+            q_GetTexLevelParameteriv(target, 0, 0x1000, &w);
+            q_GetTexLevelParameteriv(target, 0, 0x1001, &h);
+            q_GetTexLevelParameteriv(target, 0, 0x1003, &format);
+        }
+        macho_log("detail", "mipmap %d: texture %u %dx%d format %#x framebuffer %u%s %.2f ms", index, bound(binding_for(target)), w, h,
+                  format, g_draw_fb, skip ? " skipped" : "", now_ms() - start);
+    }
+}
+
+static struct { GLenum target; GLsizeiptr length; GLbitfield access; } g_mapped;
+
+static void *w_MapBufferRange(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access)
+{
+    g_mapped = (typeof(g_mapped)){ target, length, access };
+    return real_MapBufferRange(target, offset, length, access);
+}
+
+static GLboolean w_UnmapBuffer(GLenum target)
+{
+    double start = now_ms();
+    GLboolean ok = real_UnmapBuffer(target);
+    if (g_detail_frame % 300 == 299)
+        macho_log("detail", "unmap target %#x length %zd access %#x: %.2f ms", target, (size_t)g_mapped.length, g_mapped.access,
+                  now_ms() - start);
+    return ok;
+}
+
 void *gl_profile_entry(const char *name, void *fn)
 {
+    if (getenv("HYPRISM_GL_CALLS")) {
+        if (strcmp(name, "glGenerateMipmap") == 0) {
+            *(void **)&real_GenerateMipmap = fn;
+            return (void *)w_GenerateMipmap;
+        }
+        if (strcmp(name, "glMapBufferRange") == 0) {
+            *(void **)&real_MapBufferRange = fn;
+            return (void *)w_MapBufferRange;
+        }
+        if (strcmp(name, "glUnmapBuffer") == 0) {
+            *(void **)&real_UnmapBuffer = fn;
+            return (void *)w_UnmapBuffer;
+        }
+    }
     static const struct { const char *name; void **real; void *entry; } entries[] = {
         { "glClear", (void **)&real_Clear, (void *)w_Clear },
         { "glDrawArrays", (void **)&real_DrawArrays, (void *)w_DrawArrays },

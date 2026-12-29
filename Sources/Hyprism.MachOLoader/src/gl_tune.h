@@ -34,6 +34,7 @@ extern void (*gl_GetIntegerv_)(GLenum, GLint *);
 GLuint bound(GLenum binding);
 GLenum binding_for(GLenum target);
 extern GLint g_vp[4]; // the last viewport the game asked for
+extern GLuint g_draw_fb;
 int skipped_draw(void);
 
 void note_memory(const char *what, GLint level, GLenum internal, GLsizei w, GLsizei h, GLsizei d, GLsizei levels);

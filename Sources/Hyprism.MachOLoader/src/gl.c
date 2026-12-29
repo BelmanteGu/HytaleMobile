@@ -38,6 +38,7 @@ void gl_tune_tex_image_2d(GLenum target, GLint level, GLint internal, GLsizei w,
                                        const void *));
 void gl_tune_use_program(GLuint program);
 int gl_tune_viewport_div(void);
+void *gl_buffers_entry(const char *name, void *fn, void *(*resolve)(const char *)); // gl_buffers.c
 void *gl_trace_entry(const char *name, void *fn, void *(*resolve)(const char *)); // gl_trace.c
 void gl_tune_note_viewport(GLint x, GLint y, GLsizei w, GLsizei h);
 
@@ -786,10 +787,7 @@ static void fix_TexImage2D(GLenum target, GLint level, GLint internal, GLsizei w
     gl_tune_tex_image_2d(target, level, internal, w, h, border, format, type, pixels, real_TexImage2D_rgb10);
 }
 
-/// Returns the entry point the Mach-O caller should use for the GL function `fn`
-/// named `name` (without a leading underscore). `resolve` looks up other GL
-/// functions for tracing.
-void *gl_entry(const char *name, void *fn, void *(*resolve)(const char *))
+static void *wrapped_entry(const char *name, void *fn, void *(*resolve)(const char *))
 {
     if (!fn || !name)
         return fn;
@@ -801,7 +799,7 @@ void *gl_entry(const char *name, void *fn, void *(*resolve)(const char *))
                                           const void *))fn;
         fn = (void *)fix_TexImage2D;
     }
-    fn = gl_tune_entry(name, fn, resolve);
+    fn = gl_buffers_entry(name, gl_tune_entry(name, fn, resolve), resolve);
     if (trace)
         fn = gl_trace_entry(name, fn, resolve);
     for (size_t i = 0; i < SHIM_COUNT(k_glsl_entries); i++)
@@ -816,4 +814,14 @@ void *gl_entry(const char *name, void *fn, void *(*resolve)(const char *))
             return (void *)k_stack_entries[i].entry;
         }
     return fn;
+}
+
+void *gl_calls_entry(const char *name, void *fn); // gl_calls.c
+
+/// Returns the entry point the Mach-O caller should use for the GL function `fn`
+/// named `name` (without a leading underscore). `resolve` looks up other GL
+/// functions for tracing.
+void *gl_entry(const char *name, void *fn, void *(*resolve)(const char *))
+{
+    return name ? gl_calls_entry(name, wrapped_entry(name, fn, resolve)) : fn;
 }

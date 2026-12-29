@@ -194,7 +194,8 @@ void gl_tune_note_viewport(GLint x, GLint y, GLsizei w, GLsizei h)
 // so everything drawn there, some 150 000 vertices a frame, is skipped. A framebuffer is known by the
 // programs used on it, and forgotten when it gets another attachment.
 #define MAX_OCCLUSION 8
-static GLuint g_occlusion_fb[MAX_OCCLUSION], g_draw_fb;
+static GLuint g_occlusion_fb[MAX_OCCLUSION];
+GLuint g_draw_fb;
 static int g_occlusion_count;
 int g_skip_occlusion = 1;
 
