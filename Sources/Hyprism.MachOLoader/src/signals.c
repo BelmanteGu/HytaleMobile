@@ -35,7 +35,7 @@ static const int k_sig_from_apple[APPLE_NSIG] = {
 
 static int sig_from_apple(int sig) { return sig > 0 && sig < APPLE_NSIG ? k_sig_from_apple[sig] : 0; }
 
-static int sig_to_apple(int host)
+int sig_to_apple(int host)
 {
     for (int i = 1; i < APPLE_NSIG; i++)
         if (k_sig_from_apple[i] == host)

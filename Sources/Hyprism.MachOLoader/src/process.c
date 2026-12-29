@@ -23,6 +23,7 @@
 #define APPLE_SPAWN_CLOEXEC_DEFAULT 0x4000
 
 void macho_sigset_from_apple(uint32_t apple, sigset_t *host); // signals.c
+int sig_to_apple(int host);
 
 // posix_spawnattr_t and posix_spawn_file_actions_t are pointers on Darwin.
 struct spawn_attr {
@@ -176,7 +177,42 @@ static int apple_posix_spawn(pid_t *pid, const char *path, struct spawn_actions 
     return 0;
 }
 
+// The start of Darwin's siginfo_t, which is 104 bytes long.
+struct apple_siginfo {
+    int signo, error, code;
+    pid_t pid;
+    uid_t uid;
+    int status;
+    char rest[80];
+};
+_Static_assert(sizeof(struct apple_siginfo) == 104, "Darwin siginfo_t");
+
+// .NET learns that a child has ended only from this call. Without it the client took the closed world
+// server for a running one, wrote to it on leaving a world, and died of the broken pipe.
+static int apple_waitid(int type, id_t id, struct apple_siginfo *out, int options)
+{
+    // WNOHANG and WEXITED have the same value on both systems, and so have the types and si_code.
+    int host = (options & 0x05) | (options & 0x08 ? WSTOPPED : 0) | (options & 0x10 ? WCONTINUED : 0) |
+        (options & 0x20 ? WNOWAIT : 0);
+    siginfo_t info;
+    memset(&info, 0, sizeof info); // no child ready leaves si_pid at 0
+    int rc = waitid((idtype_t)type, id, &info, host);
+    if (rc == 0 && out) {
+        memset(out, 0, sizeof *out);
+        if (info.si_pid) {
+            out->signo = 20; // SIGCHLD
+            out->code = info.si_code;
+            out->pid = info.si_pid;
+            out->uid = info.si_uid;
+            out->status = info.si_code == CLD_EXITED ? info.si_status : sig_to_apple(info.si_status);
+        }
+    }
+    return rc;
+}
+
 const struct shim process_shims[] = {
+    { "_waitid", (void *)apple_waitid },
+    { "_waitid$NOCANCEL", (void *)apple_waitid },
     { "_posix_spawn", (void *)apple_posix_spawn },
     { "_posix_spawnattr_init", (void *)attr_init },
     { "_posix_spawnattr_destroy", (void *)attr_destroy },
