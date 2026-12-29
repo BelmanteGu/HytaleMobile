@@ -21,6 +21,7 @@
 #define LC_DYLD_CHAINED_FIXUPS 0x80000034
 #define LC_DYLD_EXPORTS_TRIE 0x80000033
 #define LC_SYMTAB 0x2
+#define LC_FUNCTION_STARTS 0x26
 #define LC_DYLD_INFO 0x22
 #define LC_DYLD_INFO_ONLY 0x80000022
 #define LC_LOAD_UPWARD_DYLIB 0x80000023
@@ -172,6 +173,12 @@ struct shim {
 /// Shim tables provided by each module.
 extern const struct shim signal_shims[];
 extern const size_t signal_shims_count;
+extern const struct shim darwin_extra_shims[];
+extern const size_t darwin_extra_shims_count;
+extern const struct shim process_shims[];
+extern const size_t process_shims_count;
+extern const struct shim dotnet_crypto_shims[];
+extern const size_t dotnet_crypto_shims_count;
 extern const struct shim posix_shims[];
 extern const size_t posix_shims_count;
 extern const struct shim dyld_shims[];
@@ -210,3 +217,19 @@ void *macho_image_symbol(struct macho_image *image, const char *mangled);
 /// Loader services used by the shims.
 struct macho_image *macho_main_image(void);
 void *macho_find_section(struct macho_image *image, const char *segname, const char *sectname, size_t *size);
+
+#define FOREACH_CMD(header, lc)                                                                  \
+    for (struct load_command *lc = (struct load_command *)((header) + 1), *lc##_end =            \
+             (struct load_command *)((uint8_t *)((header) + 1) + (header)->sizeofcmds);           \
+         lc < lc##_end; lc = (struct load_command *)((uint8_t *)lc + lc->cmdsize))
+
+/// Address of linkedit data given its file offset.
+uint8_t *macho_linkedit_data(struct macho_image *image, uint32_t fileoff);
+
+/// Replaces the CryptoKit hashing of .NET 11 clients (dotnet_crypto.c).
+void macho_replace_dotnet_crypto(struct macho_image *image);
+
+/// What this CPU has, and HYPRISM_CPU_COMPAT=force (cpu_features.c).
+int macho_cpu_has(const char *name);
+void macho_cpu_reserve(void *start, size_t bytes); // cpu_compat.c
+void macho_cpu_force(struct macho_image *image);

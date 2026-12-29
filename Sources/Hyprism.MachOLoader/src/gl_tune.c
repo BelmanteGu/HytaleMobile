@@ -3,39 +3,28 @@
 
 // GPU and memory tuning for the client's OpenGL calls (see gl_entry in gl.c).
 //
-//  - Shadow maps at a fraction of their size: a square depth texture of 1024 or more texels is the
+//  - Shadow maps at a fraction of their size: a square power-of-two depth texture of 1024 or more texels is the
 //    sun's shadow map (the screen's depth buffer has the screen's aspect). It is allocated at
 //    1/HYPRISM_SHADOW_DIV of its size (default 2; 1 turns it off), and while a framebuffer with such
 //    an attachment is bound, glViewport and glScissor are scaled to match. Shaders sample it with
 //    normalized coordinates, so they need no change.
-//  - Large textures at half size (HYPRISM_TEXTURE_HALF=1, off by default): an RGBA8 texture of 2048
-//    texels or more on a side is uploaded at half size. Level n of the game's mip chain becomes
-//    level n-1, sub-image updates of level 0 are halved too, and max/base levels move with them.
-//    A shader that reads texels by integer position (texelFetch) would see the wrong texels.
-//  - GPU time per program (HYPRISM_GPU_PROFILE=1): a GL_TIME_ELAPSED query runs while each program
-//    is in use; every five seconds the most expensive programs are logged with their share of the
-//    frame. HYPRISM_DUMP_SHADERS names each program's shaders by number for a closer look.
 
 #include <GLES3/gl3.h>
 #include <dlfcn.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
+#include "gl_tune.h"
 #include "macho.h"
 
-#define GL_TIME_ELAPSED_EXT 0x88BF
-#define GL_TEXTURE_2D_ARRAY_ 0x8C1A
-#define GL_TEXTURE_BINDING_2D_ARRAY_ 0x8C1D
-#define GL_DRAW_FRAMEBUFFER_BINDING_ 0x8CA6
-#define GL_DRAW_FRAMEBUFFER_ 0x8CA9
-#define GL_FRAMEBUFFER_ 0x8D40
-#define GL_TEXTURE_BASE_LEVEL_ 0x813C
-#define GL_TEXTURE_MAX_LEVEL_ 0x813D
 
-static int g_shadow_div = -1, g_texture_half = -1, g_profile = -1;
+int g_ao_samples = -1; // ambient occlusion samples per pixel; -1 keeps the game's 4
+int g_shadow_div = -1, g_texture_half = -1, g_array_half, g_profile = -1;
 
-static void read_settings(void)
+void gl_tune_settings(void)
 {
     if (g_shadow_div >= 0)
         return;
@@ -45,6 +34,11 @@ static void read_settings(void)
         g_shadow_div = 1;
     s = getenv("HYPRISM_TEXTURE_HALF");
     g_texture_half = s && s[0] == '1';
+    s = getenv("HYPRISM_ARRAY_HALF"); // block textures too, unless 0
+    g_array_half = g_texture_half && !(s && s[0] == '0');
+    s = getenv("HYPRISM_AO_SAMPLES");
+    if (s)
+        g_ao_samples = atoi(s);
     s = getenv("HYPRISM_GPU_PROFILE");
     g_profile = s && s[0] == '1';
     if (g_shadow_div > 1)
@@ -56,22 +50,21 @@ static void read_settings(void)
 // ---------------------------------------------------------------------------
 // Bookkeeping of the textures and framebuffers that were made smaller
 
-#define MAX_SCALED 512
-static struct { GLuint name; int div; } g_textures[MAX_SCALED], g_framebuffers[MAX_SCALED];
-static int g_texture_count, g_framebuffer_count;
+struct scaled g_textures[MAX_SCALED];
+int g_texture_count;
+static struct scaled g_framebuffers[MAX_SCALED];
+static int g_framebuffer_count;
 
-static int find_div(const void *table, int count, GLuint name)
+int find_div(const struct scaled *t, int count, GLuint name)
 {
-    const struct { GLuint name; int div; } *t = table;
     for (int i = 0; i < count; i++)
         if (t[i].name == name)
             return t[i].div;
     return 1;
 }
 
-static void set_div(void *table, int *count, GLuint name, int div)
+void set_div(struct scaled *t, int *count, GLuint name, int div)
 {
-    struct { GLuint name; int div; } *t = table;
     for (int i = 0; i < *count; i++)
         if (t[i].name == name) {
             t[i].div = div;
@@ -84,10 +77,10 @@ static void set_div(void *table, int *count, GLuint name, int div)
     }
 }
 
-static void (*gl_GetIntegerv_)(GLenum, GLint *);
+void (*gl_GetIntegerv_)(GLenum, GLint *);
 static int g_bound_fb_div = 1;
 
-static GLuint bound(GLenum binding)
+GLuint bound(GLenum binding)
 {
     GLint v = 0;
     if (gl_GetIntegerv_)
@@ -95,7 +88,7 @@ static GLuint bound(GLenum binding)
     return (GLuint)v;
 }
 
-static GLenum binding_for(GLenum target)
+GLenum binding_for(GLenum target)
 {
     return target == GL_TEXTURE_2D_ARRAY_ ? GL_TEXTURE_BINDING_2D_ARRAY_ : GL_TEXTURE_BINDING_2D;
 }
@@ -118,13 +111,18 @@ static int is_depth(GLenum internal)
 }
 
 // The divisor for a new texture of this shape, and records it against the bound texture.
-static int shadow_div_for(GLenum target, GLenum internal, GLsizei w, GLsizei h, const void *pixels)
+int shadow_div_for(GLenum target, GLenum internal, GLsizei w, GLsizei h, const void *pixels)
 {
-    read_settings();
-    if (g_shadow_div <= 1 || pixels || !is_depth(internal) || w != h || w < 1024)
+    gl_tune_settings();
+    if (g_shadow_div <= 1 || (target != GL_TEXTURE_2D && target != GL_TEXTURE_2D_ARRAY_))
         return 1;
-    if (target != GL_TEXTURE_2D && target != GL_TEXTURE_2D_ARRAY_)
+    // A power of two: the depth buffer of a square window (1080x1080) is not a shadow map, and
+    // halving it left the scene without a complete framebuffer, drawn as noise (issue #30).
+    if (pixels || !is_depth(internal) || w != h || w < 1024 || (w & (w - 1)) != 0) {
+        if (g_texture_count)
+            set_div(g_textures, &g_texture_count, bound(binding_for(target)), 1);
         return 1;
+    }
     GLuint tex = bound(binding_for(target));
     if (find_div(g_textures, g_texture_count, tex) == 1) {
         static int logged;
@@ -136,171 +134,6 @@ static int shadow_div_for(GLenum target, GLenum internal, GLsizei w, GLsizei h, 
 }
 
 // ---------------------------------------------------------------------------
-// Half-size textures
-
-static int pixels_in_memory(const void *pixels);
-
-static int half_candidate(GLenum target, GLint level, GLenum internal, GLsizei w, GLsizei h, GLenum format,
-                          GLenum type, const void *pixels)
-{
-    read_settings();
-    return g_texture_half && target == GL_TEXTURE_2D && level == 0 && pixels_in_memory(pixels) && w >= 2048 &&
-           h >= 2048 &&
-           !(w & 1) && !(h & 1) && format == GL_RGBA && type == GL_UNSIGNED_BYTE &&
-           (internal == GL_RGBA || internal == GL_RGBA8 || internal == GL_SRGB8_ALPHA8);
-}
-
-// Averages 2x2 blocks of RGBA8 texels; returns a malloc'd buffer of (w/2) x (h/2) texels.
-static unsigned char *halve_rgba8(const unsigned char *src, GLsizei w, GLsizei h, GLint row_texels)
-{
-    GLsizei hw = w / 2, hh = h / 2;
-    unsigned char *dst = malloc((size_t)hw * hh * 4);
-    if (!dst)
-        return NULL;
-    size_t stride = (size_t)row_texels * 4;
-    for (GLsizei y = 0; y < hh; y++) {
-        const unsigned char *a = src + (size_t)(2 * y) * stride, *b = a + stride;
-        unsigned char *d = dst + (size_t)y * hw * 4;
-        for (GLsizei x = 0; x < hw; x++, a += 8, b += 8, d += 4)
-            for (int c = 0; c < 4; c++)
-                d[c] = (unsigned char)((a[c] + a[c + 4] + b[c] + b[c + 4] + 2) / 4);
-    }
-    return dst;
-}
-
-// GL_UNPACK_ROW_LENGTH, or `w` when it is 0 (rows as long as the image).
-static GLint unpack_row_length(GLsizei w)
-{
-    GLint row = 0;
-    if (gl_GetIntegerv_)
-        gl_GetIntegerv_(GL_UNPACK_ROW_LENGTH, &row);
-    return row > 0 ? row : w;
-}
-
-static void (*gl_PixelStorei_)(GLenum, GLint);
-
-// Through MobileGlues, so its view of the unpack state stays right.
-static void set_unpack_row_length(GLint row)
-{
-    if (gl_PixelStorei_)
-        gl_PixelStorei_(GL_UNPACK_ROW_LENGTH, row);
-}
-
-// With a pixel unpack buffer bound, `pixels` is an offset into it, not memory the CPU can read.
-static int pixels_in_memory(const void *pixels)
-{
-    return pixels && bound(0x88EF /* GL_PIXEL_UNPACK_BUFFER_BINDING */) == 0;
-}
-
-static size_t g_saved_bytes;
-
-static void (*real_TexSubImage2D)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void *);
-static void (*real_TexParameteri)(GLenum, GLenum, GLint);
-
-/// The loader's glTexImage2D (after the RGB10 fix in gl.c) passes through here.
-void gl_tune_tex_image_2d(GLenum target, GLint level, GLint internal, GLsizei w, GLsizei h, GLint border,
-                          GLenum format, GLenum type, const void *pixels,
-                          void (*next)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum,
-                                       const void *))
-{
-    int div = shadow_div_for(target, (GLenum)internal, w, h, pixels);
-    if (div > 1) {
-        next(target, level, internal, w / div, h / div, border, format, type, pixels);
-        return;
-    }
-    if (g_texture_half && target == GL_TEXTURE_2D) {
-        GLuint tex = bound(GL_TEXTURE_BINDING_2D);
-        if (half_candidate(target, level, (GLenum)internal, w, h, format, type, pixels)) {
-            unsigned char *half = halve_rgba8(pixels, w, h, unpack_row_length(w));
-            if (half) {
-                set_div(g_textures, &g_texture_count, tex, 2);
-                g_saved_bytes += (size_t)w * h * 3;
-                // Uploaded at level 0, tightly packed; the game's level 1 (same size) overwrites it
-                // if it sends one.
-                GLint row = unpack_row_length(0);
-                set_unpack_row_length(0);
-                next(target, 0, internal, w / 2, h / 2, border, format, type, half);
-                set_unpack_row_length(row);
-                free(half);
-                static int logged;
-                if (logged++ < 12)
-                    macho_log("gl", "texture %u: %dx%d uploaded at half size (%zu MB saved so far)", tex, w, h,
-                              g_saved_bytes >> 20);
-                return;
-            }
-        } else if (level > 0 && find_div(g_textures, g_texture_count, tex) == 2) {
-            next(target, level - 1, internal, w, h, border, format, type, pixels);
-            return;
-        } else if (level == 0 && find_div(g_textures, g_texture_count, tex) == 2) {
-            set_div(g_textures, &g_texture_count, tex, 1); // reallocated by the game at another size
-        }
-    }
-    next(target, level, internal, w, h, border, format, type, pixels);
-}
-
-static void w_TexSubImage2D(GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format,
-                            GLenum type, const void *pixels)
-{
-    if (g_texture_half && target == GL_TEXTURE_2D &&
-        find_div(g_textures, g_texture_count, bound(GL_TEXTURE_BINDING_2D)) == 2) {
-        if (level > 0) {
-            real_TexSubImage2D(target, level - 1, x, y, w, h, format, type, pixels);
-            return;
-        }
-        if (pixels_in_memory(pixels) && format == GL_RGBA && type == GL_UNSIGNED_BYTE && !(x & 1) && !(y & 1) &&
-            !(w & 1) &&
-            !(h & 1)) {
-            unsigned char *half = halve_rgba8(pixels, w, h, unpack_row_length(w));
-            if (half) {
-                GLint row = unpack_row_length(0); // the halved block is tightly packed
-                set_unpack_row_length(0);
-                real_TexSubImage2D(target, 0, x / 2, y / 2, w / 2, h / 2, format, type, half);
-                set_unpack_row_length(row);
-                free(half);
-                return;
-            }
-        }
-    }
-    real_TexSubImage2D(target, level, x, y, w, h, format, type, pixels);
-}
-
-static void w_TexParameteri(GLenum target, GLenum pname, GLint value)
-{
-    if (g_texture_half && target == GL_TEXTURE_2D && value > 0 &&
-        (pname == GL_TEXTURE_MAX_LEVEL_ || pname == GL_TEXTURE_BASE_LEVEL_) &&
-        find_div(g_textures, g_texture_count, bound(GL_TEXTURE_BINDING_2D)) == 2)
-        value--;
-    real_TexParameteri(target, pname, value);
-}
-
-// ---------------------------------------------------------------------------
-// Shadow map allocation through glTexImage3D and glTexStorage*
-
-static void (*real_TexImage3D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum,
-                               const void *);
-static void (*real_TexStorage2D)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
-static void (*real_TexStorage3D)(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLsizei);
-
-static void w_TexImage3D(GLenum target, GLint level, GLint internal, GLsizei w, GLsizei h, GLsizei d,
-                         GLint border, GLenum format, GLenum type, const void *pixels)
-{
-    int div = shadow_div_for(target, (GLenum)internal, w, h, pixels);
-    real_TexImage3D(target, level, internal, w / div, h / div, d, border, format, type, pixels);
-}
-
-static void w_TexStorage2D(GLenum target, GLsizei levels, GLenum internal, GLsizei w, GLsizei h)
-{
-    int div = shadow_div_for(target, internal, w, h, NULL);
-    real_TexStorage2D(target, levels, internal, w / div, h / div);
-}
-
-static void w_TexStorage3D(GLenum target, GLsizei levels, GLenum internal, GLsizei w, GLsizei h, GLsizei d)
-{
-    int div = shadow_div_for(target, internal, w, h, NULL);
-    real_TexStorage3D(target, levels, internal, w / div, h / div, d);
-}
-
-// ---------------------------------------------------------------------------
 // Framebuffers drawing into a smaller shadow map
 
 static void (*real_FramebufferTexture)(GLenum, GLenum, GLuint, GLint);
@@ -309,8 +142,12 @@ static void (*real_FramebufferTextureLayer)(GLenum, GLenum, GLuint, GLint, GLint
 static void (*real_BindFramebuffer)(GLenum, GLuint);
 static void (*real_Scissor)(GLint, GLint, GLsizei, GLsizei);
 
+static void forget_occlusion(GLuint fb);
+
 static void note_attachment(GLenum target, GLuint texture)
 {
+    if (target == GL_FRAMEBUFFER_ || target == GL_DRAW_FRAMEBUFFER_)
+        forget_occlusion(bound(GL_DRAW_FRAMEBUFFER_BINDING_));
     if (g_texture_count == 0 || (target != GL_FRAMEBUFFER_ && target != GL_DRAW_FRAMEBUFFER_))
         return;
     int div = texture ? find_div(g_textures, g_texture_count, texture) : 1;
@@ -341,7 +178,8 @@ static void w_FramebufferTextureLayer(GLenum target, GLenum attachment, GLuint t
 }
 
 // The last viewport and scissor the game asked for, in its own (full-size) units.
-static GLint g_vp[4], g_sc[4];
+GLint g_vp[4];
+static GLint g_sc[4];
 static int g_have_vp, g_have_sc;
 static void (*real_Viewport_)(GLint, GLint, GLsizei, GLsizei);
 
@@ -352,11 +190,55 @@ void gl_tune_note_viewport(GLint x, GLint y, GLsizei w, GLsizei h)
     g_have_vp = 1;
 }
 
+// Framebuffers the occlusion pyramid is drawn into. The test that reads it is off (HiZCullVS in gl.c),
+// so everything drawn there, some 150 000 vertices a frame, is skipped. A framebuffer is known by the
+// programs used on it, and forgotten when it gets another attachment.
+#define MAX_OCCLUSION 8
+static GLuint g_occlusion_fb[MAX_OCCLUSION], g_draw_fb;
+static int g_occlusion_count;
+int g_skip_occlusion = 1;
+
+static int occlusion_index(GLuint fb)
+{
+    for (int i = 0; i < g_occlusion_count; i++)
+        if (g_occlusion_fb[i] == fb)
+            return i;
+    return -1;
+}
+
+static void forget_occlusion(GLuint fb)
+{
+    int i = occlusion_index(fb);
+    if (i >= 0)
+        g_occlusion_fb[i] = g_occlusion_fb[--g_occlusion_count];
+}
+
+static int g_occlusion_program;
+
+/// Called for every program used, with whether it builds the occlusion pyramid.
+void gl_tune_occlusion_program(int builds)
+{
+    g_occlusion_program = builds;
+    if (builds && g_draw_fb && g_occlusion_count < MAX_OCCLUSION && occlusion_index(g_draw_fb) < 0) {
+        g_occlusion_fb[g_occlusion_count++] = g_draw_fb;
+        static int logged;
+        if (logged++ < 4)
+            macho_log("gl", "occlusion pass on framebuffer %u skipped", g_draw_fb);
+    }
+}
+
+int skipped_draw(void)
+{
+    return g_skip_occlusion && (g_occlusion_program || (g_occlusion_count && occlusion_index(g_draw_fb) >= 0));
+}
+
 static void w_BindFramebuffer(GLenum target, GLuint fb)
 {
     real_BindFramebuffer(target, fb);
     if (target != GL_FRAMEBUFFER_ && target != GL_DRAW_FRAMEBUFFER_)
         return;
+    g_draw_fb = fb;
+    begin_pass(fb);
     int div = g_framebuffer_count ? find_div(g_framebuffers, g_framebuffer_count, fb) : 1;
     if (div == g_bound_fb_div)
         return;
@@ -383,163 +265,183 @@ static void w_Scissor(GLint x, GLint y, GLsizei w, GLsizei h)
 }
 
 // ---------------------------------------------------------------------------
-// GPU time per program
+// Copies and clears of a part of a texture. The game keeps shadow cascades from one frame to the
+// next and moves or clears regions of the shadow map in its full-size units.
 
-#define MAX_QUERIES 256
-#define MAX_TIMED 256
-static void (*q_GenQueries)(GLsizei, GLuint *);
-static void (*q_BeginQuery)(GLenum, GLuint);
-static void (*q_EndQuery)(GLenum);
-static void (*q_GetQueryObjectuiv)(GLuint, GLenum, GLuint *);
-static GLuint g_query_pool[MAX_QUERIES];
-static GLuint g_query_program[MAX_QUERIES];
-static int g_query_head, g_query_tail, g_query_active = -1;
-static struct { GLuint program; double ns; unsigned uses; } g_timed[MAX_TIMED];
-static int g_timed_count;
-static struct timespec g_profile_start;
-static unsigned g_profile_frames;
+static void (*real_Blit)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
+static void (*real_CopyTexSubImage2D)(GLenum, GLint, GLint, GLint, GLint, GLint, GLsizei, GLsizei);
 
-static int profile_ready(void)
+static int framebuffer_div(GLenum binding)
 {
-    static int state;
-    if (state)
-        return state > 0;
-    // The device's own OpenGL ES, under MobileGlues, on the same context and thread.
-    void *gles = dlopen("libGLESv3.so", RTLD_NOW);
-    const GLubyte *(*get_string)(GLenum) = NULL;
-    if (gles) {
-        q_GenQueries = (void (*)(GLsizei, GLuint *))dlsym(gles, "glGenQueries");
-        q_BeginQuery = (void (*)(GLenum, GLuint))dlsym(gles, "glBeginQuery");
-        q_EndQuery = (void (*)(GLenum))dlsym(gles, "glEndQuery");
-        q_GetQueryObjectuiv = (void (*)(GLuint, GLenum, GLuint *))dlsym(gles, "glGetQueryObjectuiv");
-        get_string = (const GLubyte *(*)(GLenum))dlsym(gles, "glGetString");
+    return g_framebuffer_count ? find_div(g_framebuffers, g_framebuffer_count, bound(binding)) : 1;
+}
+
+static void w_BlitFramebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0, GLint dx1,
+                              GLint dy1, GLbitfield mask, GLenum filter)
+{
+    int s = framebuffer_div(GL_READ_FRAMEBUFFER_BINDING_), d = framebuffer_div(GL_DRAW_FRAMEBUFFER_BINDING_);
+    static int logged;
+    if (mask & 0x100 && logged < 6) {
+        logged++;
+        macho_log("gl", "depth blit %d,%d-%d,%d (1/%d) -> %d,%d-%d,%d (1/%d)", sx0, sy0, sx1, sy1, s, dx0, dy0, dx1, dy1, d);
     }
-    const char *ext = get_string ? (const char *)get_string(GL_EXTENSIONS) : NULL;
-    state = q_GenQueries && q_BeginQuery && q_EndQuery && q_GetQueryObjectuiv && ext &&
-                    strstr(ext, "GL_EXT_disjoint_timer_query")
-                ? 1
-                : -1;
-    if (state > 0) {
-        q_GenQueries(MAX_QUERIES, g_query_pool);
-        clock_gettime(CLOCK_MONOTONIC, &g_profile_start);
+    real_Blit(sx0 / s, sy0 / s, sx1 / s, sy1 / s, dx0 / d, dy0 / d, dx1 / d, dy1 / d, mask, filter);
+}
+
+static void w_CopyTexSubImage2D(GLenum target, GLint level, GLint tx, GLint ty, GLint x, GLint y, GLsizei w, GLsizei h)
+{
+    int s = framebuffer_div(GL_READ_FRAMEBUFFER_BINDING_);
+    int d = g_texture_count ? find_div(g_textures, g_texture_count, bound(binding_for(target))) : 1;
+    static int logged;
+    if (logged < 6) {
+        logged++;
+        macho_log("gl", "copy %d,%d %dx%d (1/%d) -> %d,%d (1/%d)", x, y, w, h, s, tx, ty, d);
     }
-    macho_log("gl", "GPU profile %s", state > 0 ? "on" : "unavailable (no GL_EXT_disjoint_timer_query)");
-    return state > 0;
+    if (s != d)
+        macho_log("gl", "copy between scales 1/%d and 1/%d is wrong", s, d);
+    real_CopyTexSubImage2D(target, level, tx / d, ty / d, x / s, y / s, w / d, h / d);
 }
 
-static void add_time(GLuint program, double ns)
-{
-    for (int i = 0; i < g_timed_count; i++)
-        if (g_timed[i].program == program) {
-            g_timed[i].ns += ns;
-            g_timed[i].uses++;
-            return;
-        }
-    if (g_timed_count < MAX_TIMED)
-        g_timed[g_timed_count++] = (typeof(g_timed[0])){ program, ns, 1 };
-}
+// glClearTexSubImage has an empty body in MobileGlues. Clears the region through a framebuffer.
+static struct {
+    void (*GenFramebuffers)(GLsizei, GLuint *);
+    void (*BindFramebuffer)(GLenum, GLuint);
+    void (*FramebufferTexture2D)(GLenum, GLenum, GLenum, GLuint, GLint);
+    void (*FramebufferTextureLayer)(GLenum, GLenum, GLuint, GLint, GLint);
+    void (*ClearBufferfv)(GLenum, GLint, const GLfloat *);
+    void (*Scissor)(GLint, GLint, GLsizei, GLsizei);
+    void (*Enable)(GLenum);
+    void (*Disable)(GLenum);
+    GLboolean (*IsEnabled)(GLenum);
+    void (*DepthMask)(GLboolean);
+    void (*ColorMask)(GLboolean, GLboolean, GLboolean, GLboolean);
+    void (*GetBooleanv)(GLenum, GLboolean *);
+    GLenum (*CheckFramebufferStatus)(GLenum);
+} c;
 
-static void collect_results(void)
+static void w_ClearTexSubImage(GLuint texture, GLint level, GLint x, GLint y, GLint z, GLsizei w, GLsizei h, GLsizei d,
+                               GLenum format, GLenum type, const void *data)
 {
-    while (g_query_tail != g_query_head && g_query_tail != g_query_active) {
-        GLuint q = g_query_pool[g_query_tail], available = 0, ns = 0;
-        q_GetQueryObjectuiv(q, GL_QUERY_RESULT_AVAILABLE, &available);
-        if (!available)
-            break;
-        q_GetQueryObjectuiv(q, GL_QUERY_RESULT, &ns);
-        add_time(g_query_program[g_query_tail], ns);
-        g_query_tail = (g_query_tail + 1) % MAX_QUERIES;
+    int div = find_div(g_textures, g_texture_count, texture), depth = format == GL_DEPTH_COMPONENT;
+    static int logged;
+    if (logged < 6) {
+        logged++;
+        macho_log("gl", "clear texture %u level %d %d,%d,%d %dx%dx%d (1/%d) format %#x type %#x", texture, level, x, y, z,
+                  w, h, d, div, format, type);
     }
-}
-
-static int by_time(const void *a, const void *b)
-{
-    double x = ((const typeof(g_timed[0]) *)a)->ns, y = ((const typeof(g_timed[0]) *)b)->ns;
-    return x < y ? 1 : x > y ? -1 : 0;
-}
-
-static void report_profile(void)
-{
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    double elapsed = (now.tv_sec - g_profile_start.tv_sec) + (now.tv_nsec - g_profile_start.tv_nsec) / 1e9;
-    if (elapsed < 5 || g_profile_frames == 0)
+    GLfloat value[4] = { 0 };
+    int components = format == GL_RED ? 1 : format == GL_RG ? 2 : format == GL_RGB ? 3 : format == GL_RGBA ? 4 : depth;
+    if (data && type == GL_FLOAT)
+        memcpy(value, data, (size_t)components * sizeof(GLfloat));
+    else if (data && type == GL_UNSIGNED_BYTE)
+        for (int i = 0; i < components; i++)
+            value[i] = ((const uint8_t *)data)[i] / 255.0f;
+    else if (data && depth && type == GL_UNSIGNED_INT)
+        value[0] = (GLfloat)(*(const uint32_t *)data / 4294967295.0);
+    else if (data)
+        components = 0;
+    if (!components || !c.GenFramebuffers) {
+        macho_log("gl", "clear of format %#x type %#x not supported", format, type);
         return;
-    qsort(g_timed, g_timed_count, sizeof g_timed[0], by_time);
-    double total = 0;
-    for (int i = 0; i < g_timed_count; i++)
-        total += g_timed[i].ns;
-    macho_log("gpu", "%u frames, %.2f ms of GPU time per frame in programs", g_profile_frames,
-              total / 1e6 / g_profile_frames);
-    for (int i = 0; i < g_timed_count && i < 10; i++)
-        macho_log("gpu", "  program %u: %.2f ms/frame (%.0f%%), %u uses", g_timed[i].program,
-                  g_timed[i].ns / 1e6 / g_profile_frames, total > 0 ? 100 * g_timed[i].ns / total : 0,
-                  g_timed[i].uses / g_profile_frames);
-    g_timed_count = 0;
-    g_profile_frames = 0;
-    g_profile_start = now;
-}
-
-/// Called from glUseProgram: times the GPU work done with each program.
-void gl_tune_use_program(GLuint program)
-{
-    read_settings();
-    if (!g_profile || !profile_ready())
-        return;
-    if (g_query_active >= 0) {
-        q_EndQuery(GL_TIME_ELAPSED_EXT);
-        g_query_active = -1;
     }
-    collect_results();
-    int next = (g_query_head + 1) % MAX_QUERIES;
-    if (!program || next == g_query_tail)
-        return; // pool full until results come back
-    g_query_program[g_query_head] = program;
-    q_BeginQuery(GL_TIME_ELAPSED_EXT, g_query_pool[g_query_head]);
-    g_query_active = g_query_head;
-    g_query_head = next;
+
+    static GLuint framebuffers[2];
+    if (!framebuffers[0])
+        c.GenFramebuffers(2, framebuffers);
+    GLuint before = bound(GL_DRAW_FRAMEBUFFER_BINDING_);
+    GLint box[4];
+    GLboolean mask[4], scissor = c.IsEnabled(GL_SCISSOR_TEST);
+    gl_GetIntegerv_(GL_SCISSOR_BOX, box);
+    c.GetBooleanv(depth ? GL_DEPTH_WRITEMASK : GL_COLOR_WRITEMASK, mask);
+    c.BindFramebuffer(GL_DRAW_FRAMEBUFFER_, framebuffers[depth]);
+    c.Enable(GL_SCISSOR_TEST);
+    c.Scissor(x / div, y / div, w / div, h / div);
+    if (depth)
+        c.DepthMask(GL_TRUE);
+    else
+        c.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    GLenum attachment = depth ? GL_DEPTH_ATTACHMENT : GL_COLOR_ATTACHMENT0;
+    for (GLint layer = z; layer < z + d; layer++) {
+        if (layer > 0 || d > 1)
+            c.FramebufferTextureLayer(GL_DRAW_FRAMEBUFFER_, attachment, texture, level, layer);
+        else
+            c.FramebufferTexture2D(GL_DRAW_FRAMEBUFFER_, attachment, GL_TEXTURE_2D, texture, level);
+        static int reported;
+        GLenum status = c.CheckFramebufferStatus(GL_DRAW_FRAMEBUFFER_);
+        if (status != GL_FRAMEBUFFER_COMPLETE && reported++ < 4)
+            macho_log("gl", "clear of texture %u: framebuffer status %#x", texture, status);
+        c.ClearBufferfv(depth ? GL_DEPTH : GL_COLOR, 0, value);
+    }
+    c.FramebufferTexture2D(GL_DRAW_FRAMEBUFFER_, attachment, GL_TEXTURE_2D, 0, 0);
+    if (depth)
+        c.DepthMask(mask[0]);
+    else
+        c.ColorMask(mask[0], mask[1], mask[2], mask[3]);
+    c.Scissor(box[0], box[1], box[2], box[3]);
+    if (!scissor)
+        c.Disable(GL_SCISSOR_TEST);
+    c.BindFramebuffer(GL_DRAW_FRAMEBUFFER_, before);
 }
 
-/// Called once per presented frame.
-void gl_tune_frame(void)
+static void *region_entry(const char *name, void *fn, void *(*resolve)(const char *))
 {
-    if (g_profile <= 0)
-        return;
-    g_profile_frames++;
-    report_profile();
+    if (strcmp(name, "glBlitFramebuffer") == 0) {
+        *(void **)&real_Blit = fn;
+        return (void *)w_BlitFramebuffer;
+    }
+    if (strcmp(name, "glCopyTexSubImage2D") == 0) {
+        *(void **)&real_CopyTexSubImage2D = fn;
+        return (void *)w_CopyTexSubImage2D;
+    }
+    if (strcmp(name, "glClearTexSubImage") != 0)
+        return NULL;
+#define RESOLVE(f) *(void **)&c.f = resolve("gl" #f)
+    RESOLVE(BindFramebuffer);
+    RESOLVE(FramebufferTexture2D);
+    RESOLVE(FramebufferTextureLayer);
+    RESOLVE(ClearBufferfv);
+    RESOLVE(Scissor);
+    RESOLVE(Enable);
+    RESOLVE(Disable);
+    RESOLVE(IsEnabled);
+    RESOLVE(DepthMask);
+    RESOLVE(ColorMask);
+    RESOLVE(GetBooleanv);
+    RESOLVE(CheckFramebufferStatus);
+    RESOLVE(GenFramebuffers);
+#undef RESOLVE
+    return (void *)w_ClearTexSubImage;
 }
 
 // ---------------------------------------------------------------------------
 
 static const struct { const char *name; void **real; void *entry; } k_entries[] = {
-    { "glTexImage3D", (void **)&real_TexImage3D, (void *)w_TexImage3D },
-    { "glTexStorage2D", (void **)&real_TexStorage2D, (void *)w_TexStorage2D },
-    { "glTexStorage3D", (void **)&real_TexStorage3D, (void *)w_TexStorage3D },
     { "glFramebufferTexture", (void **)&real_FramebufferTexture, (void *)w_FramebufferTexture },
     { "glFramebufferTexture2D", (void **)&real_FramebufferTexture2D, (void *)w_FramebufferTexture2D },
     { "glFramebufferTextureLayer", (void **)&real_FramebufferTextureLayer, (void *)w_FramebufferTextureLayer },
     { "glBindFramebuffer", (void **)&real_BindFramebuffer, (void *)w_BindFramebuffer },
     { "glScissor", (void **)&real_Scissor, (void *)w_Scissor },
-    { "glTexSubImage2D", (void **)&real_TexSubImage2D, (void *)w_TexSubImage2D },
-    { "glTexParameteri", (void **)&real_TexParameteri, (void *)w_TexParameteri },
 };
 
 /// Wraps the GL entry points this file tunes; returns `fn` for the others.
 void *gl_tune_entry(const char *name, void *fn, void *(*resolve)(const char *))
 {
-    read_settings();
+    gl_tune_settings();
     if (!gl_GetIntegerv_)
         gl_GetIntegerv_ = (void (*)(GLenum, GLint *))resolve("glGetIntegerv");
     if (!real_Viewport_)
         real_Viewport_ = (void (*)(GLint, GLint, GLsizei, GLsizei))resolve("glViewport");
-    if (!gl_PixelStorei_)
-        gl_PixelStorei_ = (void (*)(GLenum, GLint))resolve("glPixelStorei");
-    int shadows = g_shadow_div > 1, textures = g_texture_half;
+    void *region = region_entry(name, fn, resolve);
+    if (!region)
+        region = gl_halve_entry(name, fn, resolve);
+    if (!region)
+        region = gl_profile_entry(name, fn);
+    if (region)
+        return region;
     for (size_t i = 0; i < sizeof k_entries / sizeof k_entries[0]; i++) {
         if (strcmp(k_entries[i].name, name) != 0)
             continue;
-        int needed = (shadows && i < 8) || (textures && (i == 8 || i == 9));
-        if (!needed)
+        if (g_shadow_div <= 1)
             return fn;
         *k_entries[i].real = fn;
         return k_entries[i].entry;

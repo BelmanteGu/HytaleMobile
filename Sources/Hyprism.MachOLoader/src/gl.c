@@ -17,7 +17,6 @@
 // HYPRISM_GL_TRACE=1 also logs texture uploads and the GL errors they raise.
 
 #include <stdatomic.h>
-static char *add_flat_to_int_outputs(const char *src);
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,6 +38,7 @@ void gl_tune_tex_image_2d(GLenum target, GLint level, GLint internal, GLsizei w,
                                        const void *));
 void gl_tune_use_program(GLuint program);
 int gl_tune_viewport_div(void);
+void *gl_trace_entry(const char *name, void *fn, void *(*resolve)(const char *)); // gl_trace.c
 void gl_tune_note_viewport(GLint x, GLint y, GLsizei w, GLsizei h);
 
 static uint32_t arg32(const uint8_t *stack, size_t offset)
@@ -147,6 +147,7 @@ struct uniform_init {
 struct shader_info {
     GLuint shader;
     int flip;
+    int occlusion;                  // builds the occlusion pyramid
     int init_count;
     struct uniform_init inits[MAX_INITS];
 };
@@ -156,6 +157,9 @@ struct program_info {
     GLuint shaders[MAX_ATTACHED];
     int shader_count;
     GLint flip_location; // -1 when the program does not flip gl_FragCoord
+    int occlusion;
+    GLint ao_location;   // hySamples, 0 when the program has none (locations are kept plus one)
+    int ao_samples;
 };
 
 static void (*real_ShaderSource)(GLuint, GLsizei, const GLchar *const *, const GLint *);
@@ -181,9 +185,9 @@ static void (*gl_Uniform4i)(GLint, GLint, GLint, GLint, GLint);
 static struct shader_info g_shaders[MAX_SHADERS];
 static struct program_info g_programs[MAX_PROGRAMS];
 static size_t g_shader_count, g_program_count;
-static GLuint g_current_program;
-static float g_viewport_height;
-static GLsizei g_viewport_width;
+GLuint g_current_program;
+float g_viewport_height;
+GLsizei g_viewport_width;
 
 static struct shader_info *shader_info(GLuint shader, int create)
 {
@@ -429,6 +433,80 @@ static void apply_uniform_init(GLint loc, const struct uniform_init *u)
     }
 }
 
+// Integer vertex outputs must be flat on OpenGL ES; some drivers reject them otherwise.
+static char *add_flat_to_int_outputs(const char *src)
+{
+    static const char *tp[] = { "out int ", "out uint ", "out ivec", "out uvec" };
+    size_t len = strlen(src);
+    char *res = malloc(len + 5 * (len / 4) + 8), *w = res;
+    int changed = 0;
+    for (const char *p = src; *p;) {
+        const char *eol = strchr(p, '\n');
+        size_t n = eol ? (size_t)(eol - p) : strlen(p);
+        const char *end = p + n, *q = p;
+        while (q < end && (*q == ' ' || *q == '\t'))
+            q++;
+        const char *pos = q;
+        if (!strncmp(q, "layout", 6)) {
+            const char *close = memchr(q, ')', (size_t)(end - q));
+            pos = NULL;
+            if (close) {
+                pos = close + 1;
+                while (pos < end && (*pos == ' ' || *pos == '\t'))
+                    pos++;
+            }
+        }
+        int hit = 0;
+        if (pos && pos < end)
+            for (int i = 0; i < 4; i++)
+                if (!strncmp(pos, tp[i], strlen(tp[i])))
+                    hit = 1;
+        if (hit) {
+            memcpy(w, p, (size_t)(pos - p));
+            w += pos - p;
+            memcpy(w, "flat ", 5);
+            w += 5;
+            memcpy(w, pos, (size_t)(end - pos));
+            w += end - pos;
+            changed = 1;
+        } else {
+            memcpy(w, p, n);
+            w += n;
+        }
+        if (eol)
+            *w++ = '\n';
+        p = eol ? eol + 1 : end;
+    }
+    *w = 0;
+    if (!changed) {
+        free(res);
+        return NULL;
+    }
+    return res;
+}
+
+// The deferred sun shadow and lighting passes rebuild each pixel's position from its depth and
+// fragFrustumRay, the camera's ray through the pixel, which comes from the corners the game passes in
+// uFarCorners. On the phone that ray was off, more so away from the middle of the screen, and shadows
+// slid over the ground as the camera tilted. The scene's own inverse matrix gives the ray the geometry
+// was drawn with. The original stays in the sum so that uFarCorners is not optimized away.
+static char *fix_camera_ray(const char *src)
+{
+    static const char old[] = "vec3 positionFromCameraWS = fragFrustumRay * depth;";
+    static const char fixed[] =
+        "vec4 hyFar = InvViewProjectionMatrix * vec4(fragTexCoords * 2.0 - 1.0, 1.0, 1.0); "
+        "vec3 positionFromCameraWS = (hyFar.xyz / hyFar.w + fragFrustumRay * 1e-9) * depth;";
+    const char *at = strstr(src, old);
+    if (!at || !strstr(src, "mat4 InvViewProjectionMatrix;") || !strstr(src, "in vec2 fragTexCoords;"))
+        return NULL;
+    size_t head = (size_t)(at - src);
+    char *out = malloc(strlen(src) + sizeof fixed);
+    memcpy(out, src, head);
+    memcpy(out + head, fixed, sizeof fixed - 1);
+    strcpy(out + head + sizeof fixed - 1, at + sizeof old - 1);
+    return out;
+}
+
 static void w_ShaderSource(GLuint shader, GLsizei count, const GLchar *const *strings, const GLint *lengths)
 {
     size_t total = 0;
@@ -486,6 +564,15 @@ static void w_ShaderSource(GLuint shader, GLsizei count, const GLchar *const *st
             macho_log("gl", "shader %u: replaced %zu x '%s'", shader, hits, old);
         }
     }
+    if (!(getenv("HYPRISM_CAMERA_RAY") && getenv("HYPRISM_CAMERA_RAY")[0] == '0')) {
+        char *fixed = fix_camera_ray(joined);
+        if (fixed) {
+            free(joined);
+            joined = fixed;
+            total = strlen(joined);
+            macho_log("gl", "shader %u: camera ray from the view matrix (HYPRISM_CAMERA_RAY=0 keeps the game's)", shader);
+        }
+    }
     // The occlusion test for models (HiZCullVS) reads a depth pyramid built with a geometry shader and
     // read back by mip level with texelFetch; on OpenGL ES through MobileGlues that pyramid is wrong, so
     // creatures, NPCs and minecarts were culled while in plain view and popped in and out while walking.
@@ -503,16 +590,6 @@ static void w_ShaderSource(GLuint shader, GLsizei count, const GLchar *const *st
         macho_log("gl", "shader %u: occlusion culling of models off (HYPRISM_HIZ_CULL=1 keeps it)", shader);
     }
     if (is_hiz) {
-        int shown = 0;
-        for (const char *p = joined; (p = strstr(p, "outVisible")) != NULL && shown < 4; shown++) {
-            const char *ls = p;
-            while (ls > joined && ls[-1] != '\n')
-                ls--;
-            const char *le = strchr(p, '\n');
-            size_t n = le ? (size_t)(le - ls) : strlen(ls);
-            macho_log("gl", "shader %u: src: %.*s", shader, (int)(n > 150 ? 150 : n), ls);
-            p = le ? le : joined + total;
-        }
         char *flatted = add_flat_to_int_outputs(joined);
         if (flatted) {
             free(joined);
@@ -521,7 +598,26 @@ static void w_ShaderSource(GLuint shader, GLsizei count, const GLchar *const *st
             macho_log("gl", "shader %u: integer outputs marked flat", shader);
         }
     }
+    // The ambient occlusion pass takes its sample count from a uniform (gl_tune.c switches it).
+    static const char ao_loop[] = "i < numSamples; i++", ao_head[] = "void main()";
+    char *loop = strstr(joined, "PARAM_OCCLUSION_STRENGTH") ? strstr(joined, ao_loop) : NULL, *head = loop ? strstr(joined, ao_head) : NULL;
+    if (head) {
+        static const char uniform[] = "uniform int hySamples = 4;\n";
+        char *with = malloc(total + sizeof uniform);
+        size_t before = (size_t)(head - joined);
+        memcpy(with, joined, before);
+        memcpy(with + before, uniform, sizeof uniform - 1);
+        strcpy(with + before + sizeof uniform - 1, head);
+        loop = strstr(with, ao_loop);
+        memcpy(loop, "i < hySamples;  i++", sizeof ao_loop - 1);
+        free(joined);
+        joined = with;
+        total = strlen(joined);
+    }
     struct shader_info *info = shader_info(shader, 1);
+    if (info)
+        info->occlusion = strstr(joined, "MAX_INVALID_AREAS") != NULL ||
+                          strstr(joined, "fullPixelAboveCount") != NULL;
     char *rewritten = rewrite_upper_left(joined);
     if (info) {
         info->flip = rewritten != NULL;
@@ -533,58 +629,6 @@ static void w_ShaderSource(GLuint shader, GLsizei count, const GLchar *const *st
     real_ShaderSource(shader, 1, &source, NULL);
     free(rewritten);
     free(joined);
-}
-
-// Integer vertex outputs must be flat on OpenGL ES; some drivers reject them otherwise.
-static char *add_flat_to_int_outputs(const char *src)
-{
-    static const char *tp[] = { "out int ", "out uint ", "out ivec", "out uvec" };
-    size_t len = strlen(src);
-    char *res = malloc(len + 5 * (len / 4) + 8), *w = res;
-    int changed = 0;
-    for (const char *p = src; *p;) {
-        const char *eol = strchr(p, '\n');
-        size_t n = eol ? (size_t)(eol - p) : strlen(p);
-        const char *end = p + n, *q = p;
-        while (q < end && (*q == ' ' || *q == '\t'))
-            q++;
-        const char *pos = q;
-        if (!strncmp(q, "layout", 6)) {
-            const char *close = memchr(q, ')', (size_t)(end - q));
-            pos = NULL;
-            if (close) {
-                pos = close + 1;
-                while (pos < end && (*pos == ' ' || *pos == '\t'))
-                    pos++;
-            }
-        }
-        int hit = 0;
-        if (pos && pos < end)
-            for (int i = 0; i < 4; i++)
-                if (!strncmp(pos, tp[i], strlen(tp[i])))
-                    hit = 1;
-        if (hit) {
-            memcpy(w, p, (size_t)(pos - p));
-            w += pos - p;
-            memcpy(w, "flat ", 5);
-            w += 5;
-            memcpy(w, pos, (size_t)(end - pos));
-            w += end - pos;
-            changed = 1;
-        } else {
-            memcpy(w, p, n);
-            w += n;
-        }
-        if (eol)
-            *w++ = '\n';
-        p = eol ? eol + 1 : end;
-    }
-    *w = 0;
-    if (!changed) {
-        free(res);
-        return NULL;
-    }
-    return res;
 }
 
 // Reports shaders that fail to compile and programs that fail to link, with the driver's log.
@@ -611,6 +655,9 @@ static void w_AttachShader(GLuint program, GLuint shader)
 
 static void w_LinkProgram(GLuint program)
 {
+    const struct program_info *info_ = getenv("HYPRISM_GL_FRAME") ? program_info(program, 0) : NULL;
+    if (info_)
+        macho_log("frame", "program %u: shaders %u %u", program, info_->shaders[0], info_->shader_count > 1 ? info_->shaders[1] : 0);
     real_LinkProgram(program);
     GLint linked = 1;
     gl_GetProgramiv(program, 0x8B82, &linked); // GL_LINK_STATUS
@@ -631,6 +678,14 @@ static void w_LinkProgram(GLuint program)
         any_init |= s && s->init_count;
         flip |= s && s->flip;
     }
+    p->occlusion = 0;
+    for (int i = 0; i < p->shader_count; i++) {
+        struct shader_info *s = shader_info(p->shaders[i], 0);
+        p->occlusion |= s && s->occlusion;
+    }
+    GLint ao = gl_GetUniformLocation(program, "hySamples");
+    p->ao_location = ao >= 0 ? ao + 1 : 0;
+    p->ao_samples = 4;
     p->flip_location = flip ? gl_GetUniformLocation(program, "mg_FramebufferHeight") : -1;
     if (!any_init)
         return;
@@ -646,11 +701,23 @@ static void w_LinkProgram(GLuint program)
     real_UseProgram(g_current_program);
 }
 
+extern int g_ao_samples;
+void gl_tune_occlusion_program(int builds);
+
 static void w_UseProgram(GLuint program)
 {
     gl_tune_use_program(program);
     real_UseProgram(program);
     g_current_program = program;
+    struct program_info *p = program_info(program, 0);
+    gl_tune_occlusion_program(p && p->occlusion);
+    if (p && p->ao_location) {
+        int samples = g_ao_samples < 0 ? 4 : g_ao_samples;
+        if (samples != p->ao_samples) {
+            gl_Uniform1i(p->ao_location - 1, samples);
+            p->ao_samples = samples;
+        }
+    }
     set_flip_uniform();
 }
 
@@ -700,260 +767,6 @@ static void resolve_glsl_helpers(void *(*resolve)(const char *))
 }
 
 // ---------------------------------------------------------------------------
-// Tracing
-
-static GLenum (*gl_GetError)(void);
-static void (*gl_GetIntegerv)(GLenum, GLint *);
-static void (*gl_TexImage3D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *);
-static void (*gl_TexStorage3D)(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLsizei);
-static void (*gl_TexSubImage3D)(GLenum, GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei, GLenum, GLenum,
-                                const void *);
-static void (*gl_TexImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *);
-static void (*gl_TexParameteri)(GLenum, GLenum, GLint);
-static void (*gl_GenerateMipmap)(GLenum);
-
-static int gl_budget(_Atomic int *n) { return atomic_fetch_add(n, 1) < 40; }
-
-// Share of non-zero bytes in an RGBA8 upload, sampled; -1 when there is no client data.
-static int nonzero_percent(const void *pixels, size_t bytes)
-{
-    if (!pixels || !bytes)
-        return -1;
-    const uint8_t *p = pixels;
-    size_t seen = 0, nonzero = 0;
-    for (size_t i = 0; i < bytes && seen < 65536; i += 61, seen++)
-        nonzero += p[i] != 0;
-    return (int)(nonzero * 100 / seen);
-}
-
-static void gl_report(const char *call)
-{
-    GLenum e = gl_GetError ? gl_GetError() : 0;
-    if (e)
-        macho_log("gl", "  %s -> GL error %#x", call, e);
-}
-
-static void gl_caps_once(void)
-{
-    static _Atomic int done;
-    if (atomic_exchange(&done, 1) || !gl_GetIntegerv)
-        return;
-    GLint size = 0, layers = 0, units = 0;
-    gl_GetIntegerv(0x0D33, &size);   // GL_MAX_TEXTURE_SIZE
-    gl_GetIntegerv(0x88FF, &layers); // GL_MAX_ARRAY_TEXTURE_LAYERS
-    gl_GetIntegerv(0x8872, &units);  // GL_MAX_TEXTURE_IMAGE_UNITS
-    macho_log("gl", "caps: max texture %d, max array layers %d, texture units %d", size, layers, units);
-}
-
-static void t_TexImage3D(GLenum target, GLint level, GLint internal, GLsizei w, GLsizei h, GLsizei d, GLint border,
-                         GLenum format, GLenum type, const void *pixels)
-{
-    static _Atomic int n;
-    gl_caps_once();
-    gl_TexImage3D(target, level, internal, w, h, d, border, format, type, pixels);
-    if (gl_budget(&n)) {
-        macho_log("gl", "glTexImage3D(target %#x, level %d, internal %#x, %dx%dx%d, format %#x, type %#x, pixels %p, nonzero %d%%)",
-                  target, level, internal, w, h, d, format, type, pixels,
-                  nonzero_percent(pixels, (size_t)w * h * d * 4));
-        gl_report("glTexImage3D");
-    }
-}
-
-static void t_TexStorage3D(GLenum target, GLsizei levels, GLenum internal, GLsizei w, GLsizei h, GLsizei d)
-{
-    static _Atomic int n;
-    gl_caps_once();
-    gl_TexStorage3D(target, levels, internal, w, h, d);
-    if (gl_budget(&n)) {
-        macho_log("gl", "glTexStorage3D(target %#x, levels %d, internal %#x, %dx%dx%d)", target, levels, internal, w,
-                  h, d);
-        gl_report("glTexStorage3D");
-    }
-}
-
-static void t_TexSubImage3D(GLenum target, GLint level, GLint x, GLint y, GLint z, GLsizei w, GLsizei h, GLsizei d,
-                            GLenum format, GLenum type, const void *pixels)
-{
-    static _Atomic int n;
-    gl_TexSubImage3D(target, level, x, y, z, w, h, d, format, type, pixels);
-    if (atomic_fetch_add(&n, 1) < 400) {
-        macho_log("gl", "glTexSubImage3D(target %#x, level %d, at %d,%d,%d, %dx%dx%d, format %#x, type %#x, pixels %p, nonzero %d%%)",
-                  target, level, x, y, z, w, h, d, format, type, pixels,
-                  nonzero_percent(pixels, (size_t)w * h * d * 4));
-        gl_report("glTexSubImage3D");
-    }
-}
-
-static void t_TexImage2D(GLenum target, GLint level, GLint internal, GLsizei w, GLsizei h, GLint border, GLenum format,
-                         GLenum type, const void *pixels)
-{
-    static _Atomic int n;
-    gl_TexImage2D(target, level, internal, w, h, border, format, type, pixels);
-    if (gl_budget(&n)) {
-        macho_log("gl", "glTexImage2D(target %#x, level %d, internal %#x, %dx%d, format %#x, type %#x, pixels %p)",
-                  target, level, internal, w, h, format, type, pixels);
-        gl_report("glTexImage2D");
-    }
-}
-
-static void t_TexParameteri(GLenum target, GLenum pname, GLint param)
-{
-    static _Atomic int n;
-    gl_TexParameteri(target, pname, param);
-    if (target == 0x8C1A && gl_budget(&n)) { // GL_TEXTURE_2D_ARRAY only
-        macho_log("gl", "glTexParameteri(2D_ARRAY, %#x, %#x)", pname, param);
-        gl_report("glTexParameteri");
-    }
-}
-
-static void t_GenerateMipmap(GLenum target)
-{
-    static _Atomic int n;
-    gl_GenerateMipmap(target);
-    if (gl_budget(&n)) {
-        macho_log("gl", "glGenerateMipmap(%#x)", target);
-        gl_report("glGenerateMipmap");
-    }
-}
-
-static void (*gl_BindFramebuffer)(GLenum, GLuint);
-static void (*gl_FramebufferTexture2D)(GLenum, GLenum, GLenum, GLuint, GLint);
-static void (*gl_FramebufferTexture)(GLenum, GLenum, GLuint, GLint);
-static void (*gl_FramebufferRenderbuffer)(GLenum, GLenum, GLenum, GLuint);
-static void (*gl_RenderbufferStorage)(GLenum, GLenum, GLsizei, GLsizei);
-static void (*gl_RenderbufferStorageMultisample)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
-static GLenum (*gl_CheckFramebufferStatus)(GLenum);
-static void (*gl_DrawElements)(GLenum, GLsizei, GLenum, const void *);
-static void (*gl_DrawArrays)(GLenum, GLint, GLsizei);
-static void (*gl_DrawElementsInstanced)(GLenum, GLsizei, GLenum, const void *, GLsizei);
-static void (*gl_DrawArraysInstanced)(GLenum, GLint, GLsizei, GLsizei);
-static void (*gl_DrawElementsBaseVertex)(GLenum, GLsizei, GLenum, const void *, GLint);
-static void (*gl_DrawElementsInstancedBaseVertex)(GLenum, GLsizei, GLenum, const void *, GLsizei, GLint);
-
-static GLuint t_current_fb;
-
-static void t_BindFramebuffer(GLenum target, GLuint fb)
-{
-    static _Atomic int n;
-    gl_BindFramebuffer(target, fb);
-    t_current_fb = fb;
-    if (atomic_fetch_add(&n, 1) < 80) {
-        macho_log("gl", "glBindFramebuffer(%#x, %u)", target, fb);
-        gl_report("glBindFramebuffer");
-    }
-}
-
-static void t_FramebufferTexture2D(GLenum target, GLenum attachment, GLenum textarget, GLuint tex, GLint level)
-{
-    static _Atomic int n;
-    gl_FramebufferTexture2D(target, attachment, textarget, tex, level);
-    if (gl_budget(&n)) {
-        macho_log("gl", "glFramebufferTexture2D(%#x, attachment %#x, %#x, tex %u, level %d) fb %u", target, attachment,
-                  textarget, tex, level, t_current_fb);
-        gl_report("glFramebufferTexture2D");
-    }
-}
-
-static void t_FramebufferTexture(GLenum target, GLenum attachment, GLuint tex, GLint level)
-{
-    static _Atomic int n;
-    gl_FramebufferTexture(target, attachment, tex, level);
-    if (gl_budget(&n)) {
-        macho_log("gl", "glFramebufferTexture(%#x, attachment %#x, tex %u, level %d) fb %u", target, attachment, tex,
-                  level, t_current_fb);
-        gl_report("glFramebufferTexture");
-    }
-}
-
-static void t_FramebufferRenderbuffer(GLenum target, GLenum attachment, GLenum rbtarget, GLuint rb)
-{
-    static _Atomic int n;
-    gl_FramebufferRenderbuffer(target, attachment, rbtarget, rb);
-    if (gl_budget(&n)) {
-        macho_log("gl", "glFramebufferRenderbuffer(%#x, attachment %#x, rb %u) fb %u", target, attachment, rb, t_current_fb);
-        gl_report("glFramebufferRenderbuffer");
-    }
-}
-
-static void t_RenderbufferStorage(GLenum target, GLenum internal, GLsizei w, GLsizei h)
-{
-    static _Atomic int n;
-    gl_RenderbufferStorage(target, internal, w, h);
-    if (gl_budget(&n)) {
-        macho_log("gl", "glRenderbufferStorage(internal %#x, %dx%d)", internal, w, h);
-        gl_report("glRenderbufferStorage");
-    }
-}
-
-static void t_RenderbufferStorageMultisample(GLenum target, GLsizei samples, GLenum internal, GLsizei w, GLsizei h)
-{
-    static _Atomic int n;
-    gl_RenderbufferStorageMultisample(target, samples, internal, w, h);
-    if (gl_budget(&n)) {
-        macho_log("gl", "glRenderbufferStorageMultisample(%d samples, internal %#x, %dx%d)", samples, internal, w, h);
-        gl_report("glRenderbufferStorageMultisample");
-    }
-}
-
-static GLenum t_CheckFramebufferStatus(GLenum target)
-{
-    static _Atomic int n;
-    GLenum status = gl_CheckFramebufferStatus(target);
-    if (status != 0x8CD5 || gl_budget(&n)) // GL_FRAMEBUFFER_COMPLETE
-        macho_log("gl", "glCheckFramebufferStatus(%#x) fb %u -> %#x", target, t_current_fb, status);
-    return status;
-}
-
-// Draws log when they raise a GL error, and when they target a small offscreen
-// viewport (such as the avatar preview).
-static void draw_report(const char *call, GLenum mode, GLsizei count)
-{
-    static _Atomic int n, small;
-    GLenum e = gl_GetError ? gl_GetError() : 0;
-    if (e && atomic_fetch_add(&n, 1) < 60)
-        macho_log("gl", "%s(mode %#x, count %d) fb %u -> GL error %#x", call, mode, count, t_current_fb, e);
-    else if (t_current_fb && g_viewport_width && g_viewport_width < 600 && atomic_fetch_add(&small, 1) < 120)
-        macho_log("gl", "%s(mode %#x, count %d) fb %u program %u viewport %dx%.0f", call, mode, count, t_current_fb,
-                  g_current_program, g_viewport_width, g_viewport_height);
-}
-
-static void t_DrawElements(GLenum mode, GLsizei count, GLenum type, const void *indices)
-{
-    gl_DrawElements(mode, count, type, indices);
-    draw_report("glDrawElements", mode, count);
-}
-
-static void t_DrawArrays(GLenum mode, GLint first, GLsizei count)
-{
-    gl_DrawArrays(mode, first, count);
-    draw_report("glDrawArrays", mode, count);
-}
-
-static void t_DrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, const void *indices, GLsizei instances)
-{
-    gl_DrawElementsInstanced(mode, count, type, indices, instances);
-    draw_report("glDrawElementsInstanced", mode, count);
-}
-
-static void t_DrawArraysInstanced(GLenum mode, GLint first, GLsizei count, GLsizei instances)
-{
-    gl_DrawArraysInstanced(mode, first, count, instances);
-    draw_report("glDrawArraysInstanced", mode, count);
-}
-
-static void t_DrawElementsBaseVertex(GLenum mode, GLsizei count, GLenum type, const void *indices, GLint base)
-{
-    gl_DrawElementsBaseVertex(mode, count, type, indices, base);
-    draw_report("glDrawElementsBaseVertex", mode, count);
-}
-
-static void t_DrawElementsInstancedBaseVertex(GLenum mode, GLsizei count, GLenum type, const void *indices,
-                                               GLsizei instances, GLint base)
-{
-    gl_DrawElementsInstancedBaseVertex(mode, count, type, indices, instances, base);
-    draw_report("glDrawElementsInstancedBaseVertex", mode, count);
-}
-
 // Always installed (not only with HYPRISM_GL_TRACE).
 //
 // GL_RGB10 (0x8052) is a desktop-only render target format: OpenGL ES 3.x has no colour-renderable
@@ -973,54 +786,6 @@ static void fix_TexImage2D(GLenum target, GLint level, GLint internal, GLsizei w
     gl_tune_tex_image_2d(target, level, internal, w, h, border, format, type, pixels, real_TexImage2D_rgb10);
 }
 
-static void (*gl_DrawBuffers)(GLsizei, const GLenum *);
-
-static void t_DrawBuffers(GLsizei n, const GLenum *bufs)
-{
-    static _Atomic int cnt;
-    gl_DrawBuffers(n, bufs);
-    if (atomic_fetch_add(&cnt, 1) < 60) {
-        GLenum status = gl_CheckFramebufferStatus ? gl_CheckFramebufferStatus(0x8D40) : 0;
-        macho_log("gl", "glDrawBuffers(%d: %#x %#x %#x %#x) fb %u status %#x", n, n > 0 ? bufs[0] : 0,
-                  n > 1 ? bufs[1] : 0, n > 2 ? bufs[2] : 0, n > 3 ? bufs[3] : 0, t_current_fb, status);
-        gl_report("glDrawBuffers");
-    }
-}
-
-static void *trace_entry(const char *name, void *fn, void *(*resolve)(const char *))
-{
-    static _Atomic int listed;
-    if (atomic_fetch_add(&listed, 1) < 600)
-        macho_log("gl", "resolved %s", name);
-    if (!gl_GetError)
-        gl_GetError = (GLenum (*)(void))resolve("glGetError");
-    if (!gl_GetIntegerv)
-        gl_GetIntegerv = (void (*)(GLenum, GLint *))resolve("glGetIntegerv");
-#define TRACE(fname) if (strcmp(name, "gl" #fname) == 0) { gl_##fname = fn; return (void *)t_##fname; }
-    TRACE(TexImage3D)
-    TRACE(TexStorage3D)
-    TRACE(TexSubImage3D)
-    TRACE(TexImage2D)
-    TRACE(TexParameteri)
-    TRACE(GenerateMipmap)
-    TRACE(BindFramebuffer)
-    TRACE(FramebufferTexture2D)
-    TRACE(FramebufferTexture)
-    TRACE(FramebufferRenderbuffer)
-    TRACE(RenderbufferStorage)
-    TRACE(RenderbufferStorageMultisample)
-    TRACE(CheckFramebufferStatus)
-    TRACE(DrawBuffers)
-    TRACE(DrawElements)
-    TRACE(DrawArrays)
-    TRACE(DrawElementsInstanced)
-    TRACE(DrawArraysInstanced)
-    TRACE(DrawElementsBaseVertex)
-    TRACE(DrawElementsInstancedBaseVertex)
-#undef TRACE
-    return fn;
-}
-
 /// Returns the entry point the Mach-O caller should use for the GL function `fn`
 /// named `name` (without a leading underscore). `resolve` looks up other GL
 /// functions for tracing.
@@ -1038,7 +803,7 @@ void *gl_entry(const char *name, void *fn, void *(*resolve)(const char *))
     }
     fn = gl_tune_entry(name, fn, resolve);
     if (trace)
-        fn = trace_entry(name, fn, resolve);
+        fn = gl_trace_entry(name, fn, resolve);
     for (size_t i = 0; i < SHIM_COUNT(k_glsl_entries); i++)
         if (strcmp(k_glsl_entries[i].name, name) == 0) {
             resolve_glsl_helpers(resolve);

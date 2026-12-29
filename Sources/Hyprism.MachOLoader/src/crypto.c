@@ -11,6 +11,7 @@
 #include <string.h>
 #include <sys/random.h>
 
+#include "digest.h"
 #include "macho.h"
 
 #define ROTL32(x, n) (((x) << (n)) | ((x) >> (32 - (n))))
@@ -28,10 +29,7 @@ static void put_le32(uint8_t *p, uint32_t v) { p[0] = v; p[1] = v >> 8; p[2] = v
 // Block-hash framework. Each state is: chaining values, a 64-bit byte count and
 // one block buffer. Sizes fit Darwin's CC_*_CTX (MD5 92, SHA1 96, SHA256 104, SHA512 208).
 
-struct md5_state { uint32_t h[4]; uint64_t count; uint8_t buf[64]; };
-struct sha1_state { uint32_t h[5]; uint64_t count; uint8_t buf[64]; };
-struct sha256_state { uint32_t h[8]; uint64_t count; uint8_t buf[64]; };
-struct sha512_state { uint64_t h[8]; uint64_t count; uint8_t buf[128]; };
+
 
 _Static_assert(sizeof(struct md5_state) <= 92, "CC_MD5_CTX");
 _Static_assert(sizeof(struct sha1_state) <= 96, "CC_SHA1_CTX");
@@ -303,24 +301,11 @@ static uint8_t *cc_sha512(const void *d, uint32_t n, uint8_t *md) { struct sha51
 // ---------------------------------------------------------------------------
 // HMAC. CCHmacContext is 384 bytes: algorithm, inner state, outer key pad.
 
-enum { HMAC_SHA1, HMAC_MD5, HMAC_SHA256, HMAC_SHA384, HMAC_SHA512, HMAC_SHA224 };
-
-struct hmac_state {
-    uint32_t alg;
-    union {
-        struct md5_state md5;
-        struct sha1_state sha1;
-        struct sha256_state sha256;
-        struct sha512_state sha512;
-    } inner;
-    uint8_t opad[128];
-};
-
 _Static_assert(sizeof(struct hmac_state) <= 384, "CCHmacContext");
 
 static size_t hmac_block(uint32_t alg) { return alg == HMAC_SHA384 || alg == HMAC_SHA512 ? 128 : 64; }
 
-static size_t digest_len(uint32_t alg)
+size_t digest_len(uint32_t alg)
 {
     switch (alg) {
     case HMAC_MD5: return 16;
@@ -332,7 +317,7 @@ static size_t digest_len(uint32_t alg)
     }
 }
 
-static void digest_init(struct hmac_state *h)
+void digest_init(struct hmac_state *h)
 {
     switch (h->alg) {
     case HMAC_MD5: md5_init(&h->inner.md5); break;
@@ -344,7 +329,7 @@ static void digest_init(struct hmac_state *h)
     }
 }
 
-static void digest_update(struct hmac_state *h, const void *d, size_t n)
+void digest_update(struct hmac_state *h, const void *d, size_t n)
 {
     switch (h->alg) {
     case HMAC_MD5: md5_update(&h->inner.md5, d, n); break;
@@ -354,7 +339,7 @@ static void digest_update(struct hmac_state *h, const void *d, size_t n)
     }
 }
 
-static void digest_final(struct hmac_state *h, uint8_t *out)
+void digest_final(struct hmac_state *h, uint8_t *out)
 {
     switch (h->alg) {
     case HMAC_MD5: md5_final(&h->inner.md5, out); break;

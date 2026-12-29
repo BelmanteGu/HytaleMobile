@@ -112,6 +112,7 @@ macho_chkstk_darwin:
     VARIADIC apple_printf, 1, shim_printf_stack
     VARIADIC apple_fprintf, 2, shim_fprintf_stack
     VARIADIC apple_snprintf, 3, shim_snprintf_stack
+    VARIADIC apple_snprintf_chk, 5, shim_snprintf_chk_stack
     VARIADIC apple_asprintf, 2, shim_asprintf_stack
     VARIADIC apple_sscanf, 2, shim_sscanf_stack
     VARIADIC apple_syslog, 2, shim_syslog_stack

@@ -16,6 +16,7 @@
 #include <sys/ucontext.h>
 #include <unistd.h>
 
+#include "cpu_compat.h"
 #include "macho.h"
 
 // ---------------------------------------------------------------------------
@@ -65,6 +66,8 @@ static void set_from_apple(uint32_t apple, sigset_t *host)
         if ((apple & (1u << (s - 1))) && sig_from_apple(s))
             sigaddset(host, sig_from_apple(s));
 }
+
+void macho_sigset_from_apple(uint32_t apple, sigset_t *host) { set_from_apple(apple, host); }
 
 static uint32_t set_to_apple(const sigset_t *host)
 {
@@ -136,129 +139,42 @@ struct installed {
 
 static struct installed g_handlers[APPLE_NSIG];
 
-/* Emulacao de LDAPUR/STLUR (FEAT_LRCPC2) para CPUs sem ele (ex.: Cortex-A78). */
+// An instruction this CPU lacks is rewritten and runs again (cpu_compat.c).
+static struct sigaction g_sigill_old;
+
 static struct fpsimd_context *find_fpsimd(mcontext_t *mc);
 
-/* SHA3 vetorial (EOR3, BCAX, RAX1, XAR) para CPUs sem FEAT_SHA3. */
-static int emulate_sha3(mcontext_t *mc, uint32_t insn)
+static int supply_instruction(ucontext_t *uc)
 {
-    unsigned rd = insn & 31, rn = (insn >> 5) & 31, ra = (insn >> 10) & 31, rm = (insn >> 16) & 31;
+    mcontext_t *mc = &uc->uc_mcontext;
     struct fpsimd_context *fp = find_fpsimd(mc);
-    if (!fp)
-        return 0;
-    __uint128_t *v = (__uint128_t *)fp->vregs;
-    if ((insn & 0xFFE08000u) == 0xCE000000u) { /* EOR3 */
-        v[rd] = v[rn] ^ v[rm] ^ v[ra];
+    if (fp && macho_cpu_emulate(*(const uint32_t *)(uintptr_t)mc->pc, fp->vregs)) {
+        mc->pc += 4;
         return 1;
     }
-    if ((insn & 0xFFE08000u) == 0xCE200000u) { /* BCAX */
-        v[rd] = v[rn] ^ (v[rm] & ~v[ra]);
-        return 1;
-    }
-    if ((insn & 0xFFE0FC00u) == 0xCE608C00u) { /* RAX1 */
-        uint64_t a[2], b[2];
-        memcpy(a, &v[rn], 16);
-        memcpy(b, &v[rm], 16);
-        for (int i = 0; i < 2; i++)
-            a[i] ^= (b[i] << 1) | (b[i] >> 63);
-        memcpy(&v[rd], a, 16);
-        return 1;
-    }
-    if ((insn & 0xFFE00000u) == 0xCE800000u) { /* XAR */
-        unsigned imm = (insn >> 10) & 63;
-        uint64_t a[2], b[2];
-        memcpy(a, &v[rn], 16);
-        memcpy(b, &v[rm], 16);
-        for (int i = 0; i < 2; i++) {
-            uint64_t x = a[i] ^ b[i];
-            a[i] = imm ? (x >> imm) | (x << (64 - imm)) : x;
-        }
-        memcpy(&v[rd], a, 16);
-        return 1;
-    }
-    return 0;
+    return macho_cpu_rewrite((uintptr_t)mc->pc);
 }
 
-static int macho_emulate_sigill(mcontext_t *mc)
+static void sigill_handler(int sig, siginfo_t *info, void *context)
 {
-    static _Atomic int unhandled_logged, emulated;
-    uint32_t insn;
-    memcpy(&insn, (const void *)(uintptr_t)mc->pc, sizeof insn);
-    if ((insn & 0x3F200C00u) != 0x19000000u) {
-        if (emulate_sha3(mc, insn)) {
-            static _Atomic int sha3_n;
-            int k = atomic_fetch_add(&sha3_n, 1);
-            if (k < 6 || k == 1000 || k == 100000 || k == 10000000)
-                macho_log("sigill", "emulated SHA3 insn %08x at pc %#llx (count %d)", insn, (unsigned long long)mc->pc, k + 1);
-            mc->pc += 4;
-            return 1;
-        }
-        if (atomic_fetch_add(&unhandled_logged, 1) < 8)
-            macho_log("sigill", "unhandled insn %08x at pc %#llx", insn, (unsigned long long)mc->pc);
-        return 0;
-    }
-    unsigned size = insn >> 30, opc = (insn >> 22) & 3, rn = (insn >> 5) & 31, rt = insn & 31;
-    if ((opc >= 2 && size == 3) || (opc == 3 && size == 2))
-        return 0;
-    int64_t imm = ((int32_t)(insn << 11)) >> 23;
-    uint64_t base = rn == 31 ? mc->sp : mc->regs[rn];
-    uintptr_t addr = (uintptr_t)(base + (uint64_t)imm);
-    unsigned bytes = 1u << size;
-    if (opc == 0) {
-        uint64_t v = rt == 31 ? 0 : mc->regs[rt];
-        __atomic_thread_fence(__ATOMIC_RELEASE);
-        memcpy((void *)addr, &v, bytes);
-    } else {
-        uint64_t v = 0;
-        memcpy(&v, (const void *)addr, bytes);
-        __atomic_thread_fence(__ATOMIC_ACQUIRE);
-        if (opc >= 2) {
-            unsigned bits = 8u << size;
-            v = (uint64_t)((int64_t)(v << (64 - bits)) >> (64 - bits));
-            if (opc == 3)
-                v &= 0xffffffffull;
-        }
-        if (rt != 31)
-            mc->regs[rt] = v;
-    }
-    int k = atomic_fetch_add(&emulated, 1);
-    if (k < 6 || k == 1000 || k == 100000 || k == 10000000)
-        macho_log("sigill", "emulated LRCPC2 insn %08x at pc %#llx (count %d)", insn, (unsigned long long)mc->pc, k + 1);
-    mc->pc += 4;
-    return 1;
+    (void)info;
+    if (!supply_instruction(context))
+        sigaction(sig, &g_sigill_old, NULL);
 }
 
-static struct sigaction g_sigill_old;
-static int g_sigill_inited;
-
-static void sigill_emul_handler(int sig, siginfo_t *info, void *ctx)
+static void install_sigill_handler(void)
 {
-    (void)sig; (void)info;
-    ucontext_t *uc = ctx;
-    if (macho_emulate_sigill(&uc->uc_mcontext))
-        return;
-    if (g_sigill_inited)
-        sigaction(SIGILL, &g_sigill_old, NULL);
-    else
-        signal(SIGILL, SIG_DFL);
-}
-
-static void macho_install_sigill_emulation(void)
-{
-    struct sigaction sa, prev;
-    memset(&sa, 0, sizeof sa);
-    sa.sa_sigaction = sigill_emul_handler;
-    sa.sa_flags = SA_SIGINFO;
-    sigemptyset(&sa.sa_mask);
-    if (sigaction(SIGILL, &sa, &prev) == 0 && !g_sigill_inited) {
-        g_sigill_old = prev;
-        g_sigill_inited = 1;
+    static int saved;
+    struct sigaction sa = { .sa_sigaction = sigill_handler, .sa_flags = SA_SIGINFO | SA_ONSTACK }, previous;
+    if (sigaction(SIGILL, &sa, &previous) == 0 && !saved) {
+        g_sigill_old = previous;
+        saved = 1;
     }
 }
 
-__attribute__((constructor)) static void sigill_ctor(void)
+__attribute__((constructor)) static void sigill_constructor(void)
 {
-    macho_install_sigill_emulation();
+    install_sigill_handler();
 }
 
 static struct fpsimd_context *find_fpsimd(mcontext_t *mc)
@@ -289,6 +205,8 @@ static uint64_t find_esr(mcontext_t *mc)
 
 static void host_handler(int host_sig, siginfo_t *info, void *context)
 {
+    if (host_sig == SIGILL && supply_instruction(context))
+        return;
     int sig = sig_to_apple(host_sig);
     struct installed h = g_handlers[sig];
     if (!h.handler)
@@ -301,8 +219,8 @@ static void host_handler(int host_sig, siginfo_t *info, void *context)
     ucontext_t *uc = context;
     mcontext_t *mc = &uc->uc_mcontext;
     struct fpsimd_context *fp = find_fpsimd(mc);
-    if (host_sig == SIGILL && macho_emulate_sigill(mc))
-        return;
+    if (host_sig == SIGSEGV || host_sig == SIGBUS)
+        mc->pc = macho_cpu_original_pc(mc->pc);
 
     // Record hardware faults before the program's handler sees them: if the runtime
     // decides the fault is not managed it restores SIG_DFL and the process dies silently.
@@ -422,7 +340,7 @@ static int apple_sigaction(int sig, const struct apple_sigaction *act, struct ap
         host_act.sa_flags = flags_from_apple(act->flags) | SA_SIGINFO;
     }
     if (host == SIGILL && host_act.sa_handler == SIG_DFL) {
-        macho_install_sigill_emulation();
+        install_sigill_handler();
         return 0;
     }
     return sigaction(host, &host_act, NULL);
