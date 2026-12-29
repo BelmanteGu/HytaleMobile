@@ -28,6 +28,26 @@ public sealed class MainActivity : AvaloniaMainActivity
             HideSystemBars();
     }
 
+    // Out of sight (the game is in front) the launcher takes its content off the window. Without a surface
+    // nothing paces the animations: they kept one core busy all through play, even with the content hidden.
+    private object? _content;
+
+    protected override void OnStart()
+    {
+        base.OnStart();
+        if (_content is null)
+            return;
+        Content = _content;
+        _content = null;
+    }
+
+    protected override void OnStop()
+    {
+        _content ??= Content;
+        Content = null;
+        base.OnStop();
+    }
+
     // The launcher fills the screen like the game: the status and navigation bars come back for a
     // moment on a swipe from the edge.
     private void HideSystemBars()
