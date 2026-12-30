@@ -184,6 +184,8 @@ final class ServerSetup {
 
     private static final String ZSTD_CLASS = "com/hypixel/hytale/protocol/io/ZstdNative.class";
     private static final String QUICHE_CLASS = "com/hypixel/hytale/lib/quiche/QuicheNative.class";
+    // From 0.8 the platform check lives here; an unsupported one falls back to Netty QUIC.
+    private static final String QUICHE_PLATFORM_CLASS = "com/hypixel/hytale/lib/quiche/QuichePlatform.class";
     private static final String SERVER_CLASS = "com/hypixel/hytale/server/core/HytaleServer.class";
     // Every ECS system keeps a HistoricMetric sampled every 33 333 333 ns (30 a second) over windows of
     // 1 s, 1 min and 5 min: 9 000 samples in two long[] each, ~34 MB of heap, read only by /world perf.
@@ -197,35 +199,48 @@ final class ServerSetup {
      * Copies HytaleServer.jar with the changes that let it run on Android arm64, the same ones as
      * server/patch-server-jar.py: ZstdNative and QuicheNative accept Linux only on amd64 and then
      * extract native/linux-x64/*.so from the jar, so their "amd64" constant becomes "aarch64" and
-     * those two entries become Android arm64 builds; HytaleServer's constructor calls Netty's
+     * those two entries become Android arm64 builds (from 0.8 the quiche constant is in
+     * QuichePlatform). From 0.8.3 the jar has native/linux-arm64 and accepts aarch64, so only its two
+     * glibc libraries are replaced. Before 0.8, HytaleServer's constructor calls Netty's
      * Quic.ensureAvailability(), whose native library exists only for glibc and is not used with the
      * QUICHE transport, so the call becomes NOPs; and the per-system metrics sample once a second.
      * A jar already patched this way (an install made before this app did it) is copied as it is.
      */
     static void patchJar(File in, File out, byte[] zstd, byte[] quiche) throws IOException {
         Map<String, byte[]> natives = new HashMap<>();
-        natives.put("native/linux-x64/libzstd.so", zstd);
-        natives.put("native/linux-x64/libquiche.so", quiche);
         Set<String> done = new HashSet<>();
         try (ZipFile zip = new ZipFile(in);
              ZipOutputStream zout = new ZipOutputStream(new java.io.BufferedOutputStream(new FileOutputStream(out), 1 << 16))) {
             zout.setLevel(Deflater.BEST_SPEED);
+            // The server supports Linux arm64 itself from 0.8.3: only the libraries change.
+            boolean arm64 = zip.getEntry("native/linux-arm64/libquiche.so") != null;
+            String folder = arm64 ? "native/linux-arm64/" : "native/linux-x64/";
+            natives.put(folder + "libzstd.so", zstd);
+            natives.put(folder + "libquiche.so", quiche);
+            boolean split = zip.getEntry(QUICHE_PLATFORM_CLASS) != null;
+            String quicheClass = split ? QUICHE_PLATFORM_CLASS : QUICHE_CLASS;
             java.util.Enumeration<? extends ZipEntry> entries = zip.entries();
             byte[] buffer = new byte[1 << 16];
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
                 String name = entry.getName();
                 byte[] data = null;
-                if (name.equals(ZSTD_CLASS) || name.equals(QUICHE_CLASS)) {
+                if (!arm64 && (name.equals(ZSTD_CLASS) || name.equals(quicheClass))) {
                     data = rewriteUtf8(read(zip, entry), "amd64", "aarch64");
-                } else if (name.equals(SERVER_CLASS)) {
+                } else if (!split && name.equals(SERVER_CLASS)) {
                     data = read(zip, entry);
                     if (count(data, QUIC_CHECK) == 1)
                         data = replace(data, QUIC_CHECK, QUIC_CHECK_NOP);
                     else if (count(data, QUIC_CHECK_NOP) != 1)
                         throw new IOException("Quic.ensureAvailability call not found in this server version");
                 } else if (name.equals(STORE_CLASS)) {
-                    data = rewriteLong(read(zip, entry), 33333333L, 1000000000L);
+                    data = read(zip, entry);
+                    try {
+                        data = rewriteLong(data, 33333333L, 1000000000L);
+                    } catch (IOException e) {
+                        // Only saves memory and CPU: a server without it still runs.
+                        System.err.println("server metrics left as they are: " + e.getMessage());
+                    }
                 } else if (natives.containsKey(name)) {
                     data = natives.get(name);
                 }
@@ -244,8 +259,12 @@ final class ServerSetup {
                 zout.closeEntry();
             }
         }
-        Set<String> missing = new HashSet<>(Arrays.asList(ZSTD_CLASS, QUICHE_CLASS, SERVER_CLASS, STORE_CLASS));
-        missing.addAll(natives.keySet());
+        Set<String> missing = new HashSet<>(natives.keySet());
+        if (!natives.containsKey("native/linux-arm64/libquiche.so")) {
+            missing.add(ZSTD_CLASS);
+            if (!done.contains(QUICHE_PLATFORM_CLASS))
+                missing.addAll(Arrays.asList(QUICHE_CLASS, SERVER_CLASS));
+        }
         missing.removeAll(done);
         if (!missing.isEmpty()) {
             out.delete();

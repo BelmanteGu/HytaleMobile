@@ -107,7 +107,9 @@ public sealed partial class App : Application
         await Task.Run(
             async () =>
             {
-                services.GetRequiredService<IDiscordPresence>().Initialize();
+                // Android has no Discord socket to reach: the client would only retry for ever.
+                if (!OperatingSystem.IsAndroid())
+                    services.GetRequiredService<IDiscordPresence>().Initialize();
                 await InitializeCoreAsync(services, cancellationToken).ConfigureAwait(false);
             },
             cancellationToken);

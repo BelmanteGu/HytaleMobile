@@ -3138,4 +3138,124 @@ Sürücü değiştirirseniz oyunu yeniden yüklemeniz gerekebilir</value>
   <data name="instances.worlds.deleteHint" xml:space="preserve">
     <value>"{0}" ve bu dünyanın tüm verileri silinsin mi? Bu işlem geri alınamaz</value>
   </data>
+  <data name="settings.gameGraphics.title" xml:space="preserve">
+    <value>Grafikler</value>
+  </data>
+  <data name="settings.gameGraphics.description" xml:space="preserve">
+    <value>Kalite, çözünürlük ve görüş mesafesi</value>
+  </data>
+  <data name="settings.gameGraphics.mode" xml:space="preserve">
+    <value>Mod</value>
+  </data>
+  <data name="settings.gameGraphics.options" xml:space="preserve">
+    <value>Seçenekler</value>
+  </data>
+  <data name="settings.gameGraphics.applyHint" xml:space="preserve">
+    <value>Değişiklikler oyun bir sonraki açılışında uygulanır</value>
+  </data>
+  <data name="settings.gameGraphics.mode.auto" xml:space="preserve">
+    <value>Otomatik</value>
+  </data>
+  <data name="settings.gameGraphics.mode.performance" xml:space="preserve">
+    <value>Performans</value>
+  </data>
+  <data name="settings.gameGraphics.mode.balanced" xml:space="preserve">
+    <value>Dengeli</value>
+  </data>
+  <data name="settings.gameGraphics.mode.quality" xml:space="preserve">
+    <value>Kalite</value>
+  </data>
+  <data name="settings.gameGraphics.mode.custom" xml:space="preserve">
+    <value>Özel</value>
+  </data>
+  <data name="settings.gameGraphics.mode.auto.hint" xml:space="preserve">
+    <value>Bu cihaz için seçildi</value>
+  </data>
+  <data name="settings.gameGraphics.mode.performance.hint" xml:space="preserve">
+    <value>En yüksek kare hızı, mütevazı telefonlar için</value>
+  </data>
+  <data name="settings.gameGraphics.mode.balanced.hint" xml:space="preserve">
+    <value>Sabit kare hızında iyi görüntü</value>
+  </data>
+  <data name="settings.gameGraphics.mode.quality.hint" xml:space="preserve">
+    <value>En iyi görüntü, güçlü telefonlar için</value>
+  </data>
+  <data name="settings.gameGraphics.mode.custom.hint" xml:space="preserve">
+    <value>Her seçeneği siz belirlersiniz</value>
+  </data>
+  <data name="settings.gameGraphics.resolution" xml:space="preserve">
+    <value>Çözünürlük</value>
+  </data>
+  <data name="settings.gameGraphics.viewDistance" xml:space="preserve">
+    <value>Görüş mesafesi</value>
+  </data>
+  <data name="settings.gameGraphics.shadows" xml:space="preserve">
+    <value>Gölgeler</value>
+  </data>
+  <data name="settings.gameGraphics.detail" xml:space="preserve">
+    <value>Dünya ayrıntısı</value>
+  </data>
+  <data name="settings.gameGraphics.water" xml:space="preserve">
+    <value>Su</value>
+  </data>
+  <data name="settings.gameGraphics.bloom" xml:space="preserve">
+    <value>Parlama</value>
+  </data>
+  <data name="settings.gameGraphics.ambientOcclusion" xml:space="preserve">
+    <value>Ortam kapatma</value>
+  </data>
+  <data name="settings.gameGraphics.antialiasing" xml:space="preserve">
+    <value>Kenar yumuşatma</value>
+  </data>
+  <data name="settings.gameGraphics.textures" xml:space="preserve">
+    <value>Dokular</value>
+  </data>
+  <data name="settings.gameGraphics.resolution.hint" xml:space="preserve">
+    <value>Düşük değer daha hızlıdır ve daha az bellek kullanır</value>
+  </data>
+  <data name="settings.gameGraphics.viewDistance.hint" xml:space="preserve">
+    <value>Uzağı görmek daha çok bellek ve işlem gücü ister. Yukarı doğru da sayılır: düşük değer yüksek yapıların tepesini gizler</value>
+  </data>
+  <data name="settings.gameGraphics.shadows.hint" xml:space="preserve">
+    <value>Yüksek düzeyler daha nettir ve daha sık güncellenir</value>
+  </data>
+  <data name="settings.gameGraphics.ambientOcclusion.hint" xml:space="preserve">
+    <value>Köşelerde yumuşak gölgeleme, mütevazı telefonlarda ağırdır</value>
+  </data>
+  <data name="settings.gameGraphics.textures.hint" xml:space="preserve">
+    <value>Hafif dokular daha az bellek kullanır</value>
+  </data>
+  <data name="settings.gameGraphics.blocks" xml:space="preserve">
+    <value>{0} blok</value>
+  </data>
+  <data name="settings.gameGraphics.level.screen" xml:space="preserve">
+    <value>Ekran</value>
+  </data>
+  <data name="settings.gameGraphics.level.off" xml:space="preserve">
+    <value>Kapalı</value>
+  </data>
+  <data name="settings.gameGraphics.level.on" xml:space="preserve">
+    <value>Açık</value>
+  </data>
+  <data name="settings.gameGraphics.level.light" xml:space="preserve">
+    <value>Hafif</value>
+  </data>
+  <data name="settings.gameGraphics.level.full" xml:space="preserve">
+    <value>Tam</value>
+  </data>
+  <data name="settings.gameGraphics.level.lowest" xml:space="preserve">
+    <value>En düşük</value>
+  </data>
+  <data name="settings.gameGraphics.level.low" xml:space="preserve">
+    <value>Düşük</value>
+  </data>
+  <data name="settings.gameGraphics.level.medium" xml:space="preserve">
+    <value>Orta</value>
+  </data>
+  <data name="settings.gameGraphics.level.high" xml:space="preserve">
+    <value>Yüksek</value>
+  </data>
+  <data name="settings.gameGraphics.level.maximum" xml:space="preserve">
+    <value>En yüksek</value>
+  </data>
 </root>

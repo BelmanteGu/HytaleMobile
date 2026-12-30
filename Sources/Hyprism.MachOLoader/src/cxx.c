@@ -266,6 +266,17 @@ static size_t next_prime(size_t n)
     }
 }
 
+static int ushort_less(const void *a, const void *b)
+{
+    return (int)*(const uint16_t *)a - (int)*(const uint16_t *)b;
+}
+
+static void sort_ushorts(uint16_t *first, uint16_t *last, void *less)
+{
+    (void)less;
+    qsort(first, (size_t)(last - first), sizeof *first, ushort_less);
+}
+
 static int float_less(const void *a, const void *b)
 {
     float x = *(const float *)a, y = *(const float *)b;
@@ -309,5 +320,6 @@ const struct shim cxx_shims[] = {
     { "__ZNSt3__16chrono12steady_clock3nowEv", (void *)steady_now },
     { "__ZNSt3__112__next_primeEm", (void *)next_prime },
     { "__ZNSt3__16__sortIRNS_6__lessIffEEPfEEvT0_S5_T_", (void *)sort_floats },
+    { "__ZNSt3__16__sortIRNS_6__lessIttEEPtEEvT0_S5_T_", (void *)sort_ushorts },
 };
 const size_t cxx_shims_count = SHIM_COUNT(cxx_shims);

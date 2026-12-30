@@ -33,10 +33,10 @@ A Mach-O loader translates only the operating system, and a bundled Java 25 runs
 ---
 
 > [!IMPORTANT]
-> **No game files are included.** This project doesn't contain Hytale, its client, server or assets. You need your own Hytale account: the app signs in with it and downloads the official **macOS** build from Hytale's servers onto the phone (release 0.7.7, build 39, was tested).
+> **No game files are included.** This project doesn't contain Hytale, its client, server or assets. You need your own Hytale account: the app signs in with it and downloads the official **macOS** build from Hytale's servers onto the phone (releases 0.7.7, build 39, and 0.8.3, build 43, were tested).
 
 > [!NOTE]
-> This is a fork of the [Hyprism](https://github.com/hyprismteam/Hyprism) launcher. It is a work in progress tested on one phone, and it isn't affiliated with Hypixel Studios.
+> This is a fork of the [Hyprism](https://github.com/hyprismteam/Hyprism) launcher. It is a work in progress tested on a few phones, and it isn't affiliated with Hypixel Studios.
 
 ## 📸 Screenshots
 
@@ -93,6 +93,7 @@ The detailed log, in Portuguese, is in [progress/PROGRESS.md](progress/PROGRESS.
 | 🌐 **Online servers** | Session certificate, QUIC with mTLS and HTTPS work over Android's own TLS. |
 | 🎮 **Touch controls** | Touch controls drawn like a mobile game: a top bar (exit, emotes, menu, player list, map, show/hide, utility item), sprint and block on the left, jump, crouch, attack and inventory on the right, a stick pad and the hotbar slots as touch targets. They exist only during play: in menus, modals and settings touches are plain input, and two fingers scroll lists. Plugging in a USB or Bluetooth gamepad turns the on-screen one off. The gamepad button turns the controls on and off (hold it to move and resize buttons), the eye switches the camera view, and an option makes the touch style like Minecraft Bedrock: a crosshair in the middle, tap anywhere to place or use, hold to break or attack. Controls inspired by the YouTube channel **[Zhondre](https://www.youtube.com/@Zhondre)**. |
 | ⚙️ **Settings in the game** | The gear in the touch controls' top bar opens a native panel over the game: 3D resolution (540p down to 240p, for weak phones), battery mode, lighter textures, pre-generating new worlds, and the size, position and opacity of the touch controls. Options read at start ask for a restart, which saves the world first. |
+| 🎨 **Graphics modes** | **Settings → Graphics** in the launcher: Automatic, Performance, Balanced, Quality, or your own choice of resolution, view distance, shadows, detail, water, bloom, ambient occlusion, anti-aliasing and textures. |
 | 🧊 **Runs cooler** | VSync at the 60 Hz panel instead of an uncapped frame rate, sustained-performance mode, a lighter OpenAL mix, and a world server tuned for a phone: bounded heap, fewer GC and JIT threads, no busy-waiting tick, 20 ticks per second, kept off the fastest core. |
 | 🔊 **Audio** | OpenAL Soft on OpenSL ES. |
 | 📲 **One APK, no computer** | One app holds the launcher and the game. It downloads the official build from Hytale's servers, installs it with a built-in patcher, and sets up the world server's Java and native libraries itself the first time you play. |
@@ -103,14 +104,14 @@ The detailed log, in Portuguese, is in [progress/PROGRESS.md](progress/PROGRESS.
 
 | | |
 |---|---|
-| **Device** | Android, **ARM64**. Tested on a Galaxy S23 (Snapdragon 8 Gen 2, Adreno 740, Android 16) |
+| **Device** | Android, **ARM64**. Tested on a Galaxy S23 (Snapdragon 8 Gen 2, Android 16), a Galaxy S25 (Snapdragon 8 Elite, Android 17) and a Galaxy A32 (Helio G80, 4 GB, Android 13), where the automatic low memory profile gave 38 to 54 FPS standing still after the first minute. The maintainer also reports it running on a Note 12 Pro |
 | **Storage** | ~6.5 GB free while installing (2 GB download + 4.2 GB game), ~4.5 GB after, plus ~350 MB for the app and its Java runtime |
 | **Game** | Your Hytale account. The game files are downloaded by the app |
 | **Input** | On-screen gamepad, a Bluetooth/USB controller, or touch as a mouse |
 
 ## 📥 Download
 
-Get **`HytaleMobile-1.0.0.apk`** from the [Releases](https://github.com/BelmanteGu/HytaleMobile/releases) page. That one APK is everything: no computer, no `adb`.
+Get **`HytaleMobile-1.1.0.apk`** from the [Releases](https://github.com/BelmanteGu/HytaleMobile/releases) page. That one APK is everything: no computer, no `adb`.
 
 1. Install the APK (allow installs from your browser or file manager).
 2. Open **Hytale**, go to **Profiles → Create New Profile** and sign in with your Hytale account.
@@ -121,7 +122,7 @@ Keep the phone on Wi-Fi and charging for the first download. Updating from the o
 
 ## ⚙️ How it works
 
-```
+```text
 One app, org.hyprism.game
 Launcher process (Avalonia, .NET 10)          Game process (:game, no .NET)
  ├─ signs in with the Hytale account           ├─ SetupActivity: Java runtime, server jar

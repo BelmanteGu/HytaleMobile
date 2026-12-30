@@ -16,6 +16,7 @@
 #include <sys/ucontext.h>
 #include <unistd.h>
 
+#include "cpu_compat.h"
 #include "macho.h"
 
 // ---------------------------------------------------------------------------
@@ -34,7 +35,7 @@ static const int k_sig_from_apple[APPLE_NSIG] = {
 
 static int sig_from_apple(int sig) { return sig > 0 && sig < APPLE_NSIG ? k_sig_from_apple[sig] : 0; }
 
-static int sig_to_apple(int host)
+int sig_to_apple(int host)
 {
     for (int i = 1; i < APPLE_NSIG; i++)
         if (k_sig_from_apple[i] == host)
@@ -65,6 +66,8 @@ static void set_from_apple(uint32_t apple, sigset_t *host)
         if ((apple & (1u << (s - 1))) && sig_from_apple(s))
             sigaddset(host, sig_from_apple(s));
 }
+
+void macho_sigset_from_apple(uint32_t apple, sigset_t *host) { set_from_apple(apple, host); }
 
 static uint32_t set_to_apple(const sigset_t *host)
 {
@@ -136,6 +139,44 @@ struct installed {
 
 static struct installed g_handlers[APPLE_NSIG];
 
+// An instruction this CPU lacks is rewritten and runs again (cpu_compat.c).
+static struct sigaction g_sigill_old;
+
+static struct fpsimd_context *find_fpsimd(mcontext_t *mc);
+
+static int supply_instruction(ucontext_t *uc)
+{
+    mcontext_t *mc = &uc->uc_mcontext;
+    struct fpsimd_context *fp = find_fpsimd(mc);
+    if (fp && macho_cpu_emulate(*(const uint32_t *)(uintptr_t)mc->pc, fp->vregs)) {
+        mc->pc += 4;
+        return 1;
+    }
+    return macho_cpu_rewrite((uintptr_t)mc->pc);
+}
+
+static void sigill_handler(int sig, siginfo_t *info, void *context)
+{
+    (void)info;
+    if (!supply_instruction(context))
+        sigaction(sig, &g_sigill_old, NULL);
+}
+
+static void install_sigill_handler(void)
+{
+    static int saved;
+    struct sigaction sa = { .sa_sigaction = sigill_handler, .sa_flags = SA_SIGINFO | SA_ONSTACK }, previous;
+    if (sigaction(SIGILL, &sa, &previous) == 0 && !saved) {
+        g_sigill_old = previous;
+        saved = 1;
+    }
+}
+
+__attribute__((constructor)) static void sigill_constructor(void)
+{
+    install_sigill_handler();
+}
+
 static struct fpsimd_context *find_fpsimd(mcontext_t *mc)
 {
     for (uint8_t *p = mc->__reserved; p < mc->__reserved + sizeof mc->__reserved;) {
@@ -164,6 +205,8 @@ static uint64_t find_esr(mcontext_t *mc)
 
 static void host_handler(int host_sig, siginfo_t *info, void *context)
 {
+    if (host_sig == SIGILL && supply_instruction(context))
+        return;
     int sig = sig_to_apple(host_sig);
     struct installed h = g_handlers[sig];
     if (!h.handler)
@@ -176,6 +219,8 @@ static void host_handler(int host_sig, siginfo_t *info, void *context)
     ucontext_t *uc = context;
     mcontext_t *mc = &uc->uc_mcontext;
     struct fpsimd_context *fp = find_fpsimd(mc);
+    if (host_sig == SIGSEGV || host_sig == SIGBUS)
+        mc->pc = macho_cpu_original_pc(mc->pc);
 
     // Record hardware faults before the program's handler sees them: if the runtime
     // decides the fault is not managed it restores SIG_DFL and the process dies silently.
@@ -293,6 +338,10 @@ static int apple_sigaction(int sig, const struct apple_sigaction *act, struct ap
         g_handlers[sig].apple_flags = act->flags;
         host_act.sa_sigaction = host_handler;
         host_act.sa_flags = flags_from_apple(act->flags) | SA_SIGINFO;
+    }
+    if (host == SIGILL && host_act.sa_handler == SIG_DFL) {
+        install_sigill_handler();
+        return 0;
     }
     return sigaction(host, &host_act, NULL);
 }

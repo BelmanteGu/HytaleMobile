@@ -119,6 +119,7 @@ clang++ -std=c++17 -w -Isrc tests/cxx_string_vs_libcxx.cpp -o /tmp/cxxtest && /t
 | Тест | Что проверяет |
 | --- | --- |
 | `tests/vm_thunks_test.c` | Последовательность пула переходников NativeAOT через `vm_allocate`, `vm_remap` и `mprotect` |
+| `tests/waitid_test.c` | Как работающий, завершившийся и убитый дочерний процесс виден .NET через `waitid` |
 | `tests/errno_mirror_test.c` | Ячейку errno Darwin при обнулённых и неудачных вызовах и `EAGAIN` при чтении без данных |
 
 ## Патчи {/* #patches */}

@@ -14,7 +14,8 @@ namespace Hyprism.Core.Game.Download;
 public class HttpFileDownloader : IFileDownloader
 {
     private readonly HttpClient _httpClient;
-    private const int MaxDownloadAttempts = 4;
+    private const int MaxDownloadAttempts = 8;
+    private const int MaxRetryDelayMs = 15_000;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="HttpFileDownloader"/> class.
@@ -43,6 +44,7 @@ public class HttpFileDownloader : IFileDownloader
         Dictionary<string, string>? headers,
         CancellationToken cancellationToken = default)
     {
+        long knownTotalBytes = -1;
         for (int attempt = 1; attempt <= MaxDownloadAttempts; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -54,6 +56,12 @@ public class HttpFileDownloader : IFileDownloader
             }
 
             long totalBytes = await GetFileSizeAsync(url, headers, cancellationToken);
+            // A size request lost to the network must not make the retry start over from zero
+            if (totalBytes > 0)
+                knownTotalBytes = totalBytes;
+            else
+                totalBytes = knownTotalBytes;
+            long attemptStart = existingLength;
             bool canResume = existingLength > 0 && totalBytes > 0 && existingLength < totalBytes;
 
             if (canResume)
@@ -143,7 +151,10 @@ public class HttpFileDownloader : IFileDownloader
             }
             catch (Exception ex) when (attempt < MaxDownloadAttempts && IsRetryableDownloadException(ex))
             {
-                var delayMs = 800 * attempt;
+                // Attempts count consecutive failures: one that moved the download forward starts over
+                if (File.Exists(destinationPath) && new FileInfo(destinationPath).Length > attemptStart)
+                    attempt = 1;
+                var delayMs = Math.Min(1000 << (attempt - 1), MaxRetryDelayMs);
                 Logger.Warning("Download", $"Transient download error on attempt {attempt}/{MaxDownloadAttempts}: {ex.Message}. Retrying in {delayMs}ms...");
                 await Task.Delay(delayMs, cancellationToken);
             }

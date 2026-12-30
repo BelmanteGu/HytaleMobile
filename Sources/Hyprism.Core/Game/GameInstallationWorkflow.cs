@@ -28,6 +28,12 @@ public class GameInstallationWorkflow : IGameInstallationWorkflow
 {
     private const long MinValidPwrBytes = 1_048_576;
 
+    /// <summary>
+    /// Opens a platform scope held for a whole install or update; Android keeps the app's network
+    /// alive with it while the launcher is in the background. Null where nothing is needed
+    /// </summary>
+    public static Func<IDisposable>? OperationScope { get; set; }
+
     private readonly IConfigStore _configStore;
     private readonly IInstanceRepository _instances;
     private readonly IGameVersionCatalog _versions;
@@ -133,6 +139,7 @@ public class GameInstallationWorkflow : IGameInstallationWorkflow
         }
 
         using var operation = _progress.BeginOperation(selectedInstance.Id);
+        using var platformScope = OperationScope?.Invoke();
         try
         {
             _progress.ReportDownloadProgress("preparing", 0, "launch.detail.preparing_session", null, 0, 0);
@@ -676,6 +683,9 @@ public class GameInstallationWorkflow : IGameInstallationWorkflow
         return false;
     }
 
+    private static bool IsNetworkFailure(Exception ex)
+        => ex is IOException or HttpRequestException { StatusCode: null };
+
     private async Task DownloadPwrWithCachingAsync(
         string downloadUrl, string pwrPath,
         string os, string arch, string branch, int version,
@@ -745,7 +755,8 @@ public class GameInstallationWorkflow : IGameInstallationWorkflow
                 catch (Exception ex)
                 {
                     Logger.Warning("Download", $"Official download failed: {ex.Message}");
-                    if (File.Exists(partPath)) try { File.Delete(partPath); } catch { }
+                    // After a network failure the part stays, so the next install resumes it
+                    if (!IsNetworkFailure(ex) && File.Exists(partPath)) try { File.Delete(partPath); } catch { }
 
                     if (IsHttpForbidden(ex))
                     {
@@ -818,6 +829,7 @@ public class GameInstallationWorkflow : IGameInstallationWorkflow
                         catch { }
 
                         Logger.Info("Download", $"Retrying from mirror: {mirrorUrl}");
+                        if (File.Exists(partPath)) File.Delete(partPath);
                         _progress.ReportDownloadProgress("download", 5, "launch.detail.downloading_mirror", null, 0, 0);
 
                         await _downloader.DownloadFileAsync(mirrorUrl, partPath, (progress, dl, total) =>
@@ -933,27 +945,5 @@ public class GameInstallationWorkflow : IGameInstallationWorkflow
                 _progress.ReportDownloadProgress("install", mappedProgress, message, null, 0, 0);
             }, ct);
         }
-    }
-}
-
-/// <summary>
-/// Thrown when a full download is unavailable and the mirror supports differential patches.
-/// </summary>
-internal class MirrorDiffRequiredException : Exception
-{
-    public int TargetVersion { get; }
-    public MirrorDiffRequiredException(int targetVersion) : base("Mirror requires a differential download")
-    {
-        TargetVersion = targetVersion;
-    }
-}
-
-internal class MirrorBootstrapRequiredException : Exception
-{
-    public int TargetVersion { get; }
-
-    public MirrorBootstrapRequiredException(int targetVersion, string message) : base(message)
-    {
-        TargetVersion = targetVersion;
     }
 }

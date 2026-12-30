@@ -144,11 +144,6 @@ static int looks_like_data(const char *name)
 // ---------------------------------------------------------------------------
 // Load command helpers
 
-#define FOREACH_CMD(header, lc)                                                                  \
-    for (struct load_command *lc = (struct load_command *)((header) + 1), *lc##_end =            \
-             (struct load_command *)((uint8_t *)((header) + 1) + (header)->sizeofcmds);           \
-         lc < lc##_end; lc = (struct load_command *)((uint8_t *)lc + lc->cmdsize))
-
 static int prot_from_vm(int vm)
 {
     return ((vm & VM_PROT_READ) ? PROT_READ : 0) | ((vm & VM_PROT_WRITE) ? PROT_WRITE : 0) |
@@ -185,7 +180,7 @@ static struct segment_command_64 *segment_at(struct macho_image *image, uint32_t
 }
 
 // Pointer to linkedit data given its file offset (relative to the Mach-O slice).
-static uint8_t *linkedit_data(struct macho_image *image, uint32_t fileoff)
+uint8_t *macho_linkedit_data(struct macho_image *image, uint32_t fileoff)
 {
     FOREACH_CMD(image->header, lc) {
         struct segment_command_64 *seg = (struct segment_command_64 *)lc;
@@ -367,9 +362,11 @@ static struct macho_image *map_image(const char *path)
     // Copy segments into anonymous memory: Android forbids PROT_EXEC mappings of app data files.
     struct macho_image *image = calloc(1, sizeof *image);
     image->size = high - low;
-    image->base = mmap(NULL, image->size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    size_t extent = (image->size + 65535) & ~(size_t)65535, reserve = (extent / 4 + 65535) & ~(size_t)65535; // cpu_compat.c
+    image->base = mmap(NULL, extent + reserve, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (image->base == MAP_FAILED)
         DIE("cannot reserve %zu bytes: %s", image->size, strerror(errno));
+    macho_cpu_reserve(image->base + extent, reserve);
     image->text_vmaddr = low;
     image->slide = (intptr_t)image->base - (intptr_t)low;
     image->path = strdup(path);
@@ -393,13 +390,13 @@ static struct macho_image *map_image(const char *path)
     FOREACH_CMD(image->header, lc) {
         if (lc->cmd == LC_DYLD_EXPORTS_TRIE) {
             struct linkedit_data_command *e = (struct linkedit_data_command *)lc;
-            image->exports = linkedit_data(image, e->dataoff);
+            image->exports = macho_linkedit_data(image, e->dataoff);
             image->exports_size = e->datasize;
         } else if (lc->cmd == LC_DYLD_INFO_ONLY || lc->cmd == LC_DYLD_INFO) {
             struct dyld_info_command *d = (struct dyld_info_command *)lc;
             image->dyld_info = d;
             if (d->export_size) {
-                image->exports = linkedit_data(image, d->export_off);
+                image->exports = macho_linkedit_data(image, d->export_off);
                 image->exports_size = d->export_size;
             }
         } else if (lc->cmd == LC_MAIN) {
@@ -498,7 +495,7 @@ static int apply_chained_fixups(struct macho_image *image)
     if (!fixups)
         return 0;
 
-    uint8_t *data = linkedit_data(image, fixups->dataoff);
+    uint8_t *data = macho_linkedit_data(image, fixups->dataoff);
     struct dyld_chained_fixups_header *h = (struct dyld_chained_fixups_header *)data;
     if (h->imports_format != DYLD_CHAINED_IMPORT)
         DIE("unsupported imports format %u", h->imports_format);
@@ -644,12 +641,12 @@ static int apply_dyld_info(struct macho_image *image)
     if (!d)
         return 0;
     if (d->rebase_size)
-        run_rebase(image, linkedit_data(image, d->rebase_off), linkedit_data(image, d->rebase_off) + d->rebase_size);
+        run_rebase(image, macho_linkedit_data(image, d->rebase_off), macho_linkedit_data(image, d->rebase_off) + d->rebase_size);
     if (d->bind_size)
-        run_bind(image, linkedit_data(image, d->bind_off), linkedit_data(image, d->bind_off) + d->bind_size, 0);
+        run_bind(image, macho_linkedit_data(image, d->bind_off), macho_linkedit_data(image, d->bind_off) + d->bind_size, 0);
     if (d->lazy_bind_size)
-        run_bind(image, linkedit_data(image, d->lazy_bind_off),
-                 linkedit_data(image, d->lazy_bind_off) + d->lazy_bind_size, 1);
+        run_bind(image, macho_linkedit_data(image, d->lazy_bind_off),
+                 macho_linkedit_data(image, d->lazy_bind_off) + d->lazy_bind_size, 1);
     LOG("%s: dyld info fixups applied (%u unresolved)", strrchr(image->path, '/') + 1, image->trapped);
     return 1;
 }
@@ -784,7 +781,9 @@ static struct macho_image *link_image(const char *path, int run_init)
     if (!apply_chained_fixups(image) && !apply_dyld_info(image))
         LOG("%s has no fixups", path);
     setup_tlv(image);
+    macho_replace_dotnet_crypto(image);
     protect_segments(image);
+    macho_cpu_force(image);
     if (run_init)
         run_initializers(image);
     return image;

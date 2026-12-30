@@ -3138,4 +3138,124 @@ SPDX-License-Identifier: GPL-3.0-only
   <data name="instances.worlds.deleteHint" xml:space="preserve">
     <value>Видалити «{0}» та всі дані цього світу? Цю дію не можна скасувати</value>
   </data>
+  <data name="settings.gameGraphics.title" xml:space="preserve">
+    <value>Графіка</value>
+  </data>
+  <data name="settings.gameGraphics.description" xml:space="preserve">
+    <value>Якість, роздільна здатність і дальність огляду</value>
+  </data>
+  <data name="settings.gameGraphics.mode" xml:space="preserve">
+    <value>Режим</value>
+  </data>
+  <data name="settings.gameGraphics.options" xml:space="preserve">
+    <value>Параметри</value>
+  </data>
+  <data name="settings.gameGraphics.applyHint" xml:space="preserve">
+    <value>Зміни набудуть чинності під час наступного запуску гри</value>
+  </data>
+  <data name="settings.gameGraphics.mode.auto" xml:space="preserve">
+    <value>Автоматично</value>
+  </data>
+  <data name="settings.gameGraphics.mode.performance" xml:space="preserve">
+    <value>Продуктивність</value>
+  </data>
+  <data name="settings.gameGraphics.mode.balanced" xml:space="preserve">
+    <value>Баланс</value>
+  </data>
+  <data name="settings.gameGraphics.mode.quality" xml:space="preserve">
+    <value>Якість</value>
+  </data>
+  <data name="settings.gameGraphics.mode.custom" xml:space="preserve">
+    <value>Власні налаштування</value>
+  </data>
+  <data name="settings.gameGraphics.mode.auto.hint" xml:space="preserve">
+    <value>Дібрано для цього пристрою</value>
+  </data>
+  <data name="settings.gameGraphics.mode.performance.hint" xml:space="preserve">
+    <value>Більше кадрів за секунду, для слабких телефонів</value>
+  </data>
+  <data name="settings.gameGraphics.mode.balanced.hint" xml:space="preserve">
+    <value>Гарна картинка за стабільної частоти кадрів</value>
+  </data>
+  <data name="settings.gameGraphics.mode.quality.hint" xml:space="preserve">
+    <value>Найкраща картинка, для потужних телефонів</value>
+  </data>
+  <data name="settings.gameGraphics.mode.custom.hint" xml:space="preserve">
+    <value>Кожен параметр обираєте ви</value>
+  </data>
+  <data name="settings.gameGraphics.resolution" xml:space="preserve">
+    <value>Роздільна здатність</value>
+  </data>
+  <data name="settings.gameGraphics.viewDistance" xml:space="preserve">
+    <value>Дальність огляду</value>
+  </data>
+  <data name="settings.gameGraphics.shadows" xml:space="preserve">
+    <value>Тіні</value>
+  </data>
+  <data name="settings.gameGraphics.detail" xml:space="preserve">
+    <value>Деталізація світу</value>
+  </data>
+  <data name="settings.gameGraphics.water" xml:space="preserve">
+    <value>Вода</value>
+  </data>
+  <data name="settings.gameGraphics.bloom" xml:space="preserve">
+    <value>Світіння</value>
+  </data>
+  <data name="settings.gameGraphics.ambientOcclusion" xml:space="preserve">
+    <value>Затінення в кутах</value>
+  </data>
+  <data name="settings.gameGraphics.antialiasing" xml:space="preserve">
+    <value>Згладжування</value>
+  </data>
+  <data name="settings.gameGraphics.textures" xml:space="preserve">
+    <value>Текстури</value>
+  </data>
+  <data name="settings.gameGraphics.resolution.hint" xml:space="preserve">
+    <value>Що нижче, то швидше й менше витрачається пам’яті</value>
+  </data>
+  <data name="settings.gameGraphics.viewDistance.hint" xml:space="preserve">
+    <value>Що далі огляд, то більше потрібно пам’яті й обчислень. Дальність рахується і вгору: мале значення приховує верхівки високих будівель</value>
+  </data>
+  <data name="settings.gameGraphics.shadows.hint" xml:space="preserve">
+    <value>Високі рівні чіткіші й оновлюються частіше</value>
+  </data>
+  <data name="settings.gameGraphics.ambientOcclusion.hint" xml:space="preserve">
+    <value>М’які тіні в кутах, важко для слабких телефонів</value>
+  </data>
+  <data name="settings.gameGraphics.textures.hint" xml:space="preserve">
+    <value>Легкі текстури займають менше пам’яті</value>
+  </data>
+  <data name="settings.gameGraphics.blocks" xml:space="preserve">
+    <value>Блоків: {0}</value>
+  </data>
+  <data name="settings.gameGraphics.level.screen" xml:space="preserve">
+    <value>Як в екрана</value>
+  </data>
+  <data name="settings.gameGraphics.level.off" xml:space="preserve">
+    <value>Вимк.</value>
+  </data>
+  <data name="settings.gameGraphics.level.on" xml:space="preserve">
+    <value>Увімк.</value>
+  </data>
+  <data name="settings.gameGraphics.level.light" xml:space="preserve">
+    <value>Легкі</value>
+  </data>
+  <data name="settings.gameGraphics.level.full" xml:space="preserve">
+    <value>Повні</value>
+  </data>
+  <data name="settings.gameGraphics.level.lowest" xml:space="preserve">
+    <value>Мінімум</value>
+  </data>
+  <data name="settings.gameGraphics.level.low" xml:space="preserve">
+    <value>Низький</value>
+  </data>
+  <data name="settings.gameGraphics.level.medium" xml:space="preserve">
+    <value>Середній</value>
+  </data>
+  <data name="settings.gameGraphics.level.high" xml:space="preserve">
+    <value>Високий</value>
+  </data>
+  <data name="settings.gameGraphics.level.maximum" xml:space="preserve">
+    <value>Максимум</value>
+  </data>
 </root>

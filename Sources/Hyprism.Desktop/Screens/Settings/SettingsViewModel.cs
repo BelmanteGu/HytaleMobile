@@ -250,7 +250,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
             new("about", localizer["settings.about"], "about.png")
         ]);
         Categories[0].IsSelected = true;
-
+        AddGraphicsCategory();
         Languages = new ObservableCollection<SettingChoiceViewModel>(
             localizer.AvailableLanguages.Select(language =>
                 new SettingChoiceViewModel(language.Key, language.Value, GetFlagCountryCode(language.Key))));
@@ -679,8 +679,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 
         foreach (var member in AboutTeamMembers)
             member.Role = _localizer[$"settings.aboutSettings.{member.RoleKey}"];
-
         UpdateCategoryLabel("general", _localizer["settings.general"]);
+        RefreshGraphicsLocalization();
         UpdateCategoryLabel("downloads", _localizer["settings.downloads.title"]);
         UpdateCategoryLabel("java", _localizer["settings.java"]);
         UpdateCategoryLabel("visual", _localizer["desktopSettings.categories.appearance"]);

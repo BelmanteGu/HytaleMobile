@@ -112,6 +112,7 @@ macho_chkstk_darwin:
     VARIADIC apple_printf, 1, shim_printf_stack
     VARIADIC apple_fprintf, 2, shim_fprintf_stack
     VARIADIC apple_snprintf, 3, shim_snprintf_stack
+    VARIADIC apple_snprintf_chk, 5, shim_snprintf_chk_stack
     VARIADIC apple_asprintf, 2, shim_asprintf_stack
     VARIADIC apple_sscanf, 2, shim_sscanf_stack
     VARIADIC apple_syslog, 2, shim_syslog_stack
@@ -267,4 +268,42 @@ apple_longjmp:
     ldp d14, d15, [x0, #152]
     cmp w1, #0
     csinc w0, w1, wzr, ne // setjmp returns val, or 1 when val is 0
+    ret
+
+// Times a GL call (gl_calls.c). x16 is the function's index; the caller's return address is kept by
+// gl_call_begin, so stack arguments stay where the function expects them.
+    .globl gl_call_enter
+    .type gl_call_enter, %function
+gl_call_enter:
+    stp x29, x30, [sp, #-16]!
+    stp x0, x1, [sp, #-16]!
+    stp x2, x3, [sp, #-16]!
+    stp x4, x5, [sp, #-16]!
+    stp x6, x7, [sp, #-16]!
+    stp q0, q1, [sp, #-32]!
+    stp q2, q3, [sp, #-32]!
+    stp q4, q5, [sp, #-32]!
+    stp q6, q7, [sp, #-32]!
+    mov x0, x16
+    mov x1, x30
+    bl gl_call_begin
+    mov x17, x0
+    ldp q6, q7, [sp], #32
+    ldp q4, q5, [sp], #32
+    ldp q2, q3, [sp], #32
+    ldp q0, q1, [sp], #32
+    ldp x6, x7, [sp], #16
+    ldp x4, x5, [sp], #16
+    ldp x2, x3, [sp], #16
+    ldp x0, x1, [sp], #16
+    ldp x29, x30, [sp], #16
+    adr x30, 1f
+    br x17
+1:
+    stp x0, x1, [sp, #-16]!
+    str q0, [sp, #-16]!
+    bl gl_call_end
+    mov x30, x0
+    ldr q0, [sp], #16
+    ldp x0, x1, [sp], #16
     ret

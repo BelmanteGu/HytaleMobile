@@ -21,6 +21,7 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -44,12 +45,17 @@ import java.util.regex.Pattern;
  */
 public class PregenerateActivity extends Activity {
     private static final String TAG = "HytalePregen";
-    /** Started by SetupActivity for a new world: generate 1 km around the player, then open the game. */
+    /** Started by SetupActivity for a new world: generate the land around the player, then open the game. */
     static final String AUTO_EXTRA = "org.hyprism.game.PREGEN_AUTO";
     static final String WORLD_EXTRA = "org.hyprism.game.PREGEN_WORLD";
     /** A save that has been pre-generated (or skipped) has this file. */
     static final String MARKER = ".hyprism-pregenerated";
-    private static final Pattern PROGRESS = Pattern.compile("Pregenerated (\\d+)/(\\d+) chunks");
+    private static final Pattern PROGRESS = Pattern.compile("Pregenerated (\\d+)/(\\d+) (?:chunks|sections)");
+    // The server's last word, since 0.8.3.
+    private static final Pattern FINISHED = Pattern.compile("Finished loading (\\d+) sections");
+    // Since version 5 of the world config the region is a box of 32-block cubes with a height, not a
+    // rectangle; worlds go from 0 to 319.
+    private static final int BOX_VERSION = 5, WORLD_TOP = 319;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private TextView status, detail;
@@ -59,6 +65,8 @@ public class PregenerateActivity extends Activity {
     private File worldConfig;
     private volatile long lastProgressAt;
     private volatile int done, total;
+    private volatile String step;
+    private long startedAt;
     private volatile boolean stopping;
     private boolean auto, skipped;
     private File autoWorld;
@@ -106,9 +114,11 @@ public class PregenerateActivity extends Activity {
             skip.setOnClickListener(v -> skip());
             root.addView(skip);
             title.setText("Preparando o mundo novo");
-            detail.setText("Gerando 1 × 1 km em volta do personagem: explorar essa área depois fica bem mais leve. "
+            // Half the side on a phone with little memory, whose processor takes far longer.
+            int radius = GameSettings.lowMemory(this) ? 256 : 512;
+            detail.setText("Gerando " + radius * 2 + " × " + radius * 2 + " m em volta do personagem: explorar essa área depois fica bem mais leve. "
                 + "Leva alguns minutos. " + chargingHint());
-            start(512, autoWorld);
+            start(radius, autoWorld);
             return;
         }
 
@@ -176,8 +186,10 @@ public class PregenerateActivity extends Activity {
         try {
             double[] at = playerPosition(new File(world, "universe/players"));
             setRegion(at[0] - radius, at[1] - radius, at[0] + radius, at[1] + radius);
-            status.setText(String.format("Gerando %d × %d m em volta de (%.0f, %.0f)…", radius * 2, radius * 2,
-                at[0], at[1]));
+            startedAt = System.currentTimeMillis();
+            step = "Ligando o servidor do mundo (1 a 2 minutos)";
+            bar.setIndeterminate(true);
+            showStep();
             launchServer(world);
         } catch (Exception e) {
             Log.e(TAG, "could not start", e);
@@ -210,12 +222,18 @@ public class PregenerateActivity extends Activity {
         JSONObject chunk = config.optJSONObject("ChunkConfig");
         if (chunk == null)
             chunk = new JSONObject();
+        boolean box = config.optInt("Version") >= BOX_VERSION;
         JSONObject region = new JSONObject();
-        region.put("Min", new JSONObject().put("X", Math.floor(minX)).put("Y", Math.floor(minZ)));
-        region.put("Max", new JSONObject().put("X", Math.ceil(maxX)).put("Y", Math.ceil(maxZ)));
+        region.put("Min", corner(box, Math.floor(minX), 0, Math.floor(minZ)));
+        region.put("Max", corner(box, Math.ceil(maxX), WORLD_TOP, Math.ceil(maxZ)));
         chunk.put("PregenerateRegion", region);
         config.put("ChunkConfig", chunk);
         Files.write(worldConfig.toPath(), config.toString(2).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static JSONObject corner(boolean box, double x, double y, double z) throws JSONException {
+        JSONObject c = new JSONObject().put("X", x);
+        return box ? c.put("Y", y).put("Z", z) : c.put("Y", z);
     }
 
     private void removeRegion() {
@@ -261,21 +279,29 @@ public class PregenerateActivity extends Activity {
                         env.put(line.substring(0, eq), line.substring(eq + 1));
                 }
             }
+        env.remove("HYPRISM_NEW_WORLD_RADIUS");
         server = pb.start();
         lastProgressAt = System.currentTimeMillis();
         new Thread(this::readOutput, "pregen-log").start();
-        ui.postDelayed(this::watch, 5000);
+        ui.postDelayed(this::watch, 1000);
     }
 
     private void readOutput() {
         List<String> tail = new ArrayList<>();
         try (BufferedReader r = new BufferedReader(new InputStreamReader(server.getInputStream()))) {
             for (String line; (line = r.readLine()) != null; ) {
+                if (line.contains("Ensuring region is generated"))
+                    step = "Gerando o terreno";
                 Matcher m = PROGRESS.matcher(line);
                 if (m.find()) {
                     done = Integer.parseInt(m.group(1));
                     total = Integer.parseInt(m.group(2));
                     lastProgressAt = System.currentTimeMillis();
+                    ui.post(this::showProgress);
+                }
+                m = FINISHED.matcher(line);
+                if (m.find()) {
+                    done = total = Integer.parseInt(m.group(1));
                     ui.post(this::showProgress);
                 }
                 tail.add(line);
@@ -297,27 +323,36 @@ public class PregenerateActivity extends Activity {
         ui.post(() -> finished(code, last));
     }
 
+    // The step under way and for how long: the server is silent for a minute or two at a time.
+    private void showStep() {
+        long s = (System.currentTimeMillis() - startedAt) / 1000;
+        status.setText(String.format("%s… %d:%02d", step, s / 60, s % 60));
+    }
+
     private void showProgress() {
         if (total > 0) {
+            bar.setIndeterminate(false);
             bar.setProgress((int) (1000L * done / total));
-            detail.setText(done + " de " + total + " chunks");
+            detail.setText(done + " de " + total + " pedaços");
         }
     }
 
-    // The server logs every 100 chunks and says nothing after the last batch: once the count is within
-    // a batch of the total and 20 s pass without news, generation is over.
+    // Servers before 0.8.3 log every 100 chunks and say nothing after the last batch: once the count is
+    // within a batch of the total and 20 s pass without news, generation is over.
     private void watch() {
         if (server == null || stopping)
             return;
         long quiet = System.currentTimeMillis() - lastProgressAt;
         if (total > 0 && (done >= total || (done >= total - 100 && quiet > 20000))) {
             stopping = true;
-            status.setText("Terminando e salvando…");
+            step = "Terminando e salvando";
+            showStep();
             server.destroy(); // SIGTERM: the server shuts down normally and saves
             ui.postDelayed(() -> { if (server != null && server.isAlive()) server.destroyForcibly(); }, 90000);
             return;
         }
-        ui.postDelayed(this::watch, 2000);
+        showStep();
+        ui.postDelayed(this::watch, 1000);
     }
 
     private void finished(int exit, String lastLines) {
@@ -334,7 +369,7 @@ public class PregenerateActivity extends Activity {
             mark(worldConfig.getParentFile().getParentFile().getParentFile().getParentFile());
             bar.setProgress(1000);
             status.setText("Pronto! A área está gerada. Pode abrir o jogo.");
-            detail.setText(total + " chunks gerados.");
+            detail.setText(total + " pedaços gerados.");
         } else {
             status.setText("O servidor parou antes de terminar (código " + exit + ").");
             detail.setText(lastLines);

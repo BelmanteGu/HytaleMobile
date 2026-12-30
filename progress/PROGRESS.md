@@ -1,3 +1,8 @@
+<!--
+Copyright (C) 2026 Hyprism Launcher
+SPDX-License-Identifier: GPL-3.0-only
+-->
+
 # Progresso: Hytale no Android pelo Hyprism
 
 Diário do port. O objetivo é rodar o cliente **macOS arm64** do Hytale nativamente no Android, sem emulador de CPU (sem FEX e sem Box64), com o Hyprism como launcher. As instruções arm64 do jogo rodam direto no processador; só as interfaces do sistema operacional são traduzidas.
@@ -176,3 +181,99 @@ Tudo medido no Galaxy S23 com o jogador no mundo, salvo onde indicado.
 - **Hotbar por toque (compilado, falta testar no S23):** tocar numa faixa de nove slots no centro, abaixo da barra de vida, injeta as teclas 1 a 9 pelo caminho que o próprio SDL usa para teclas reais no Android (`SDLActivity.onNativeKeyDown/Up`), que atualiza o estado do teclado além de enfileirar o evento: o cliente importa `SDL_GetKeyboardState` e `SDL_PollEvent`, então os dois jeitos de ler funcionam. (A primeira versão usava `SDL_PushEvent`, que não atualiza o estado.) Não aumenta o HUD do jogo, só a área de toque.
 - **Gamepad físico:** ao conectar um controle USB ou Bluetooth, o pad virtual é desanexado e escondido, e o toque continua como mouse; ao desconectar, volta ao que estava salvo.
 
+## Atualização de 29/12/2026: Hytale 0.8.3, S25 e A32
+
+Aparelhos: Galaxy S25 (Snapdragon 8 Elite, Adreno 830, Android 17) e Galaxy A32 4G (Helio G80, Cortex-A75/A55, Mali-G52, 4 GB, Android 13).
+
+![Mundo local no Galaxy A32](img/a32-mundo-0.8.3.jpg)
+
+### O que impedia de jogar
+
+| Problema | Causa | Conserto | Conferido em |
+| --- | --- | --- | --- |
+| Servidor não preparava (#33, #34) | A 0.8.3 tem `native/linux-arm64` e não chama mais o Quic no `HytaleServer`; a 0.8.0 usa `QuichePlatform` | `ServerSetup` e `patch-server-jar.py` reconhecem os três formatos (0.7, 0.8.0, 0.8.3); a troca das métricas nunca mais impede de abrir | S25, A32 |
+| Cliente fechava ao abrir | O cliente passou ao .NET 11, que calcula hashes com o CryptoKit (Swift) | `dotnet_crypto.c` acha os pontos de entrada pelo que cada um chama e os aponta para `crypto.c` | S25, A32 |
+| Servidor local não subia | O .NET 11 abre processos com `posix_spawn` | `process.c` | S25, A32 |
+| Download parava (#32) | O Android corta a rede 5 s depois de o app sair da tela, e a falha apagava o arquivo parcial | Serviço em primeiro plano; mais tentativas; retomada (vista em duas quedas reais) | S25 |
+| Fechava em Cortex-A78, A75... (#29, talvez #4 e #24) | Faltam LRCPC2, SHA3 e SHA512 | `cpu_compat.c` reescreve cada instrução na primeira vez; SHA512 é emulado. Parte da ideia veio do PR #28, de jh6618360-crypto | A32 |
+| Jogo em pé e chiado na tela (talvez #30) | O SDL liberava a orientação do usuário; em pé, o buffer de profundidade quadrado era confundido com mapa de sombra | Sempre deitado; só potência de dois conta como mapa de sombra | A32 |
+| Sombra andava com a câmera (#31) | O raio de `uFarCorners` não bate com a geometria | O raio sai de `InvViewProjectionMatrix` | S25 |
+
+Os testes `cpu_compat_test.c` (19.041 comparações no S25) e `cpu_sha512_test.c` (400.000 no Mac) comparam as substitutas com as instruções reais.
+
+### Desempenho no A32
+
+O A32 fechava por falta de memória ao entrar no mundo. O perfil de pouca memória (menos de 5 GB) liga sozinho.
+
+| Medida | Antes | Depois |
+| --- | --- | --- |
+| Memória de vídeo no menu | 850 MB | 376 MB |
+| FPS no menu 3D | 19 | 42 |
+| Entrar no mundo | Fechava | Entra em cerca de 3 min 40 s |
+
+Trocas feitas ao vivo, no mesmo quadro e na mesma sessão (o FPS muda com a hora do jogo e a temperatura, então só vale comparar dentro da sessão):
+
+| Ajuste | FPS |
+| --- | --- |
+| Como o jogo faz | 26,6 |
+| Sem desenhar a pirâmide de oclusão | 30,4 |
+| E sem amostras de oclusão ambiente | 35,5 |
+
+- **Pirâmide de oclusão:** são uns 157 mil vértices por quadro para um teste que já estava desligado (`HiZCullVS`). Vale para todos os aparelhos.
+- **Tela em 540p:** o jogo mantém dezenas de buffers do tamanho da tela, seja qual for o `RenderScale`; reduzir a superfície inteira reduz todos.
+- **Texturas de blocos:** na 0.8 viraram camadas de uma textura só (8192x1556x4, 194 MB); vão pela metade. As de personagens ficam no tamanho original em 16 bits, porque a metade quebrava os contornos.
+- **Launcher:** fecha enquanto o jogo roda, só no perfil de pouca memória.
+
+### Estudo: para onde vai o quadro no A32
+
+O custo não está no jogo, e sim em dar ordens à GPU: num quadro de uns 35 ms, 29 ms foram em chamadas OpenGL (`HYPRISM_GL_CALLS=1`, vista aberta, recém-entrado no mundo).
+
+| Chamada | Vezes por quadro | Tempo |
+| --- | --- | --- |
+| `glBindFramebuffer` | 28 | 8,1 ms |
+| `glUnmapBuffer` | 8 | 4,4 ms |
+| `glDrawArrays` (tela cheia) | 30 | 4,1 ms |
+| `glGenerateMipmap` | 4 | 3,8 ms |
+| `glDrawElements` | 39 | 1,6 ms |
+
+- **Buffer de 24 MB (corrigido):** a cada quadro o cliente mapeia o buffer inteiro sem sincronizar, escreve um pouco e desmapeia. O driver Mali limpa o cache dos 24 MB a cada vez (3,3 a 4,4 ms). `gl_buffers.c` o mantém mapeado com memória coerente: 0,15 ms.
+- **Mipmaps:** oclusão do sol (512x256), brilho da cena (256x1), e duas imagens de 600x270. Cada nível é um passe. Falta medir sem cada uma com a câmera parada.
+- **28 telas por quadro:** a ARM recomenda juntar passes e descartar o que não será lido (`glInvalidateFramebuffer`). É o maior custo que resta.
+
+Referências: [atualização de recursos](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/mali-performance-6-efficiently-updating-dynamic-resources) e [framebuffers](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/mali-performance-2-how-to-correctly-handle-framebuffers) em GPUs Mali.
+
+### O que não funcionou
+
+- Redução das sombras, cópias de cascata, nuvens e `GL_DEPTH_CLAMP`: nenhum era a causa da sombra que andava.
+- O MobileGlues continua informando um buffer apagado como ligado. Religar esse nome quebrava todas as texturas criadas depois.
+- Os tempos por passe do Mali (`HYPRISM_GL_FRAME`) servem para achar suspeitos, não para somar: incluem espera. O que decide é a troca ao vivo (`HYPRISM_TUNE`).
+
+### Falta
+
+- 45 FPS estáveis dentro do mundo no A32 (depois 60) e mais distância de visão.
+- Repetir no S25 com a versão atual, e confirmar #4, #24, #29 e #30 com quem relatou.
+
+### Versão 1.1.0
+
+| Problema | Causa | Correção | Conferido |
+| --- | --- | --- | --- |
+| Erro ao sair do mundo | A ponte não tinha `waitid`: o jogo achava que o servidor já fechado ainda rodava, escrevia para ele e caía com `Broken pipe` | `waitid` em `process.c`, com `tests/waitid_test.c` | S25 |
+| Animações não abriam | A 0.8.3 trocou os botões, e o overlay tomava o cursor da roda por um menu e a fechava em 0,3 s | `SelectorWheel.java` segura o botão; o dedo aponta e solta para escolher | S25 |
+| Mochila, mapa e menu com a ação errada | Os botões de gamepad mudaram na 0.8.3 | Vão pelas teclas Tab, M, Esc e P, que não mudaram | S25 (lista de controles do jogo) |
+| Topo das construções cortado | O mundo da 0.8.3 é feito de cubos de 32 blocos e a distância de visão conta para cima; o perfil de pouca memória usava 64 | Passou a 96. Com 128 o mundo aparece inteiro, mas o Android fechou o jogo por memória no A32 | A32, com 96 |
+| "Preparando o mundo novo" não ajudava | A região de pré-geração virou uma caixa 3D; o formato antigo gerava pedaços em alturas erradas | Formato novo, com etapa, tempo e progresso na tela | A32: 512 x 512 m em cerca de 1 min 40 s; S25: 1 km x 1 km em cerca de 1 min 20 s |
+| Pausas de 8 a 10 s sem chegar terreno | Coleta serial de todo o heap a cada crescimento do cache de código | G1 também com pouca memória | A32: até 0,2 s gerando, 1,9 s com o jogo aberto |
+| Launcher gastava um núcleo durante o jogo | Sem superfície, nada dá ritmo às animações | O conteúdo sai da janela em segundo plano; sem Discord no Android | S25: 0% |
+| Teclado encolhia o jogo | A superfície seguia a área visível | Tamanho fixo | A32 e S25 |
+| Instalação nova fechava no A32 | O jogo só cria os ajustes na primeira abertura, tarde demais para o perfil de pouca memória: entrava com distância 192 | `SetupActivity.createSettings` escreve os valores iniciais antes, e o jogo completa o arquivo | Segundo A32: abriu com 96 |
+| Mundo novo fechava no A32 | Terreno sendo gerado com o jogo aberto, somado à gravação do cache AOT do servidor: cliente com cerca de 1,8 GB e servidor com cerca de 1,1 GB, contando a memória comprimida | Com 4 GB o cache não é mais feito, e um mundo ainda não preparado começa com alcance de 64 blocos (`HYPRISM_NEW_WORLD_RADIUS`, pelo `MaxViewRadius` do mundo); depois da preparação volta ao valor próprio | Segundo A32: mundo criado dentro do jogo ficou aberto 5 min 30 s sem ser fechado (antes fechava aos 37 s e aos 86 s); depois de preparado, outro mundo voltou a 32 |
+
+No S25, com distância 192, a média foi de 58 FPS (mínima de 51,6) andando por 44 s. No A32, num mundo novo, foram 49 a 51 FPS parado e 37 a 45 andando, com distância 64. No segundo A32, com distância 96: 38 a 41 FPS parado num mundo já preparado e cerca de 35 (29 a 39) num mundo recém-criado, com o terreno ainda sendo gerado. Com o alcance inicial de 64 blocos, o mundo recém-criado deu 21 FPS no primeiro minuto (com uma pausa de 6 s) e de 44 a 54 nos minutos seguintes, parado.
+
+### Falta
+
+- 45 FPS estáveis dentro do mundo no A32 (depois 60).
+- Névoa azul: vista no A32 e no S25 no modo Desempenho. No segundo A32 ela apareceu e sumiu sozinha com a câmera parada, então pode ser a névoa do próprio jogo, que muda com a hora. O cálculo da luz do sol em um quadro a cada três (`HYPRISM_SUN_FRAMES=3`) ficou desligado por suspeita; a comparação não foi conclusiva porque o personagem andou.
+- Próxima versão, no A32: menos passes e mipmaps por quadro; fazer o cache AOT do servidor na tela de preparação, com o jogo fechado (a compilação do Java gastou em média uns 65% de um núcleo num mundo novo); reduzir a memória de vídeo (jogo e servidor somavam cerca de 1,4 GB em memória comprimida).
+- Medir o ganho de invalidar os buffers e de limitar os níveis de mipmap.
+- Confirmar #4, #24, #29 e #30 com quem relatou.

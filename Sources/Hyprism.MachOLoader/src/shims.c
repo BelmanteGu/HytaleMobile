@@ -816,9 +816,9 @@ void *shim_lookup(const char *name, const char *library)
         { crypto_shims, &crypto_shims_count },
         { net_shims, &net_shims_count },
         { objc_shims, &objc_shims_count },
-        { cf_shims, &cf_shims_count },
-        { cxx_shims, &cxx_shims_count },
-        { security_shims, &security_shims_count },
+        { cf_shims, &cf_shims_count }, { cxx_shims, &cxx_shims_count },
+        { security_shims, &security_shims_count }, { process_shims, &process_shims_count },
+        { dotnet_crypto_shims, &dotnet_crypto_shims_count }, { darwin_extra_shims, &darwin_extra_shims_count },
     };
     for (size_t i = 0; i < SHIM_COUNT(k_shims); i++)
         if (strcmp(k_shims[i].name, name) == 0)

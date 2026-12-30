@@ -1,3 +1,8 @@
+<!--
+Copyright (C) 2026 Hyprism Launcher
+SPDX-License-Identifier: GPL-3.0-only
+-->
+
 Touch control icons for GamepadOverlay.
 
 hud_*.png (13 files): the glyphs of the touch controls, cut out of the reference screenshots the

@@ -103,7 +103,7 @@ final class GameSettingsPanel extends FrameLayout {
             }), false);
 
         row("Pré-gerar mundos novos",
-            "Antes de jogar um mundo novo, gera 1 km em volta de você para explorar depois ficar mais leve. Leva alguns minutos e dá para pular.",
+            "Antes de jogar um mundo novo, gera a área em volta de você para explorar depois ficar mais leve. Leva alguns minutos e dá para pular.",
             toggle(GameSettings.pregenerate(activity), on -> GameSettings.setPregenerate(activity, on)), false);
 
         row("Tocar na tela (estilo Bedrock)",

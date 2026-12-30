@@ -818,7 +818,7 @@ static int apple_sysctlbyname(const char *name, void *old, size_t *oldlen, const
     if (!strcmp(name, "sysctl.proc_translated"))
         return sysctl_int(old, oldlen, 0);
     if (!strncmp(name, "hw.optional.", 12))
-        return sysctl_int(old, oldlen, 1);
+        return sysctl_int(old, oldlen, macho_cpu_has(name));
     if (!strcmp(name, "kern.boottime")) {
         struct { int64_t sec; int32_t usec; int32_t pad; } tv = { time(NULL) - si.uptime, 0, 0 };
         return write_sysctl_value(old, oldlen, &tv, sizeof tv);

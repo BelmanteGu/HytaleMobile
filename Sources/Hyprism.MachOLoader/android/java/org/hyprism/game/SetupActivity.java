@@ -52,6 +52,9 @@ public class SetupActivity extends Activity {
         Thread worker = new Thread(() -> {
             try {
                 setup.run();
+                createSettings();
+                applyGraphicsOptions();
+                applyLowMemoryProfile();
                 applyRenderHeight();
                 java.io.File world = worldToPregenerate();
                 runOnUiThread(() -> {
@@ -69,6 +72,100 @@ public class SetupActivity extends Activity {
             }
         }, "HytaleSetup");
         worker.start();
+    }
+
+    /**
+     * Once on a phone with little memory, lowers the game's own settings that cost the most of it: the
+     * game starts at a view distance of 192 on every phone, and on a Galaxy A32 (4 GB) Android closed
+     * it for memory as the first world appeared. The player can raise them again in the game.
+     */
+    private void applyLowMemoryProfile() {
+        java.io.File settings = new java.io.File(getExternalFilesDir(null), "UserData/Settings.json");
+        java.io.File done = new java.io.File(getFilesDir(), "lowmemory.applied");
+        if (done.exists() || !settings.isFile() || !GameSettings.lowMemory(this))
+            return;
+        try {
+            org.json.JSONObject json = new org.json.JSONObject(new String(
+                java.nio.file.Files.readAllBytes(settings.toPath()), java.nio.charset.StandardCharsets.UTF_8));
+            org.json.JSONObject r = json.getJSONObject("RenderingSettings");
+            r.put("ViewDistance", Math.min(96, r.optInt("ViewDistance", 96)));
+            r.put("UseAntiAliasing", false);
+            r.put("Bloom", 0);
+            java.nio.file.Files.write(settings.toPath(), json.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            java.nio.file.Files.write(done.toPath(), new byte[0]);
+            Log.i("HytaleSetup", "low memory profile applied");
+        } catch (Exception e) {
+            Log.w("HytaleSetup", "low memory profile not applied: " + e);
+        }
+    }
+
+    /**
+     * The game writes its settings on its first run, too late for the profiles below: a new install on a
+     * Galaxy A32 opened its first world at a view distance of 192 and Android closed it for memory. This
+     * leaves the game's own first values for them to change; the game fills in the rest of the file.
+     */
+    private void createSettings() {
+        java.io.File settings = new java.io.File(getExternalFilesDir(null), "UserData/Settings.json");
+        if (settings.exists() || !(GameSettings.lowMemory(this) || GameSettings.pendingGraphics(this) != null))
+            return;
+        try {
+            settings.getParentFile().mkdirs();
+            writeJson(settings, new org.json.JSONObject().put("FormatVersion", 9).put("RenderingSettings",
+                new org.json.JSONObject().put("RenderScale", 75).put("ViewDistance", 192).put("Lod", 1)
+                    .put("UseAntiAliasing", true).put("Shadows", 0).put("Shading", 0).put("Transparency", 0)
+                    .put("Bloom", 1).put("Sunshafts", 0).put("Water", 1).put("UseFoliageFading", true)
+                    .put("DepthBuffer", 0)));
+            Log.i("HytaleSetup", "first settings written");
+        } catch (Exception e) {
+            Log.w("HytaleSetup", "first settings not written: " + e);
+        }
+    }
+
+    private static org.json.JSONObject readJson(java.io.File file) throws Exception {
+        return new org.json.JSONObject(new String(
+            java.nio.file.Files.readAllBytes(file.toPath()), java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private static void writeJson(java.io.File file, org.json.JSONObject json) throws Exception {
+        java.nio.file.Files.write(file.toPath(), json.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /** Writes the launcher's graphics options into the game's settings, once after each change. */
+    private void applyGraphicsOptions() {
+        String pending = GameSettings.pendingGraphics(this);
+        java.io.File settings = new java.io.File(getExternalFilesDir(null), "UserData/Settings.json");
+        if (pending == null || !settings.isFile())
+            return;
+        try {
+            org.json.JSONObject options = new org.json.JSONObject(pending);
+            org.json.JSONObject json = readJson(settings);
+            org.json.JSONObject r = json.getJSONObject("RenderingSettings");
+            // The player's own settings from before the first mode, for the way back to the automatic one.
+            java.io.File player = new java.io.File(getFilesDir(), "graphics.player");
+            if (options.length() == 0) {
+                if (player.isFile()) {
+                    json.put("RenderingSettings", readJson(player).put("RenderScale", r.opt("RenderScale")));
+                    writeJson(settings, json);
+                    player.delete();
+                }
+                new java.io.File(getFilesDir(), "lowmemory.applied").delete(); // pick again for this device
+            } else {
+                if (!player.exists())
+                    writeJson(player, r);
+                r.put("ViewDistance", options.getInt("viewDistance"));
+                r.put("Shadows", options.getInt("shadows"));
+                r.put("Lod", options.getInt("detail"));
+                r.put("Water", options.getInt("water"));
+                r.put("Bloom", options.getInt("bloom"));
+                r.put("UseAntiAliasing", options.getInt("antialiasing") != 0);
+                writeJson(settings, json);
+                java.nio.file.Files.write(new java.io.File(getFilesDir(), "lowmemory.applied").toPath(), new byte[0]);
+            }
+            GameSettings.graphicsApplied(this);
+            Log.i("HytaleSetup", "graphics options applied: " + pending);
+        } catch (Exception e) {
+            Log.w("HytaleSetup", "graphics options not applied: " + e);
+        }
     }
 
     /** The height the 3D view is drawn at comes from the in-game panel (0: the game's own render scale). */
@@ -97,6 +194,8 @@ public class SetupActivity extends Activity {
                 android.graphics.Point size = new android.graphics.Point();
                 getWindowManager().getDefaultDisplay().getRealSize(size);
                 int screen = Math.min(size.x, size.y);
+                if (GameSettings.surfaceHeight(this) > 0)
+                    screen = Math.min(screen, GameSettings.surfaceHeight(this));
                 wanted = Math.max(10, Math.min(100, Math.round(100f * height / screen)));
                 if (!saved.exists())
                     java.nio.file.Files.write(saved.toPath(), String.valueOf(current).getBytes());
