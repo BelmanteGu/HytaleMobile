@@ -260,17 +260,20 @@ Referências: [atualização de recursos](https://developer.arm.com/community/ar
 | Erro ao sair do mundo | A ponte não tinha `waitid`: o jogo achava que o servidor já fechado ainda rodava, escrevia para ele e caía com `Broken pipe` | `waitid` em `process.c`, com `tests/waitid_test.c` | S25 |
 | Animações não abriam | A 0.8.3 trocou os botões, e o overlay tomava o cursor da roda por um menu e a fechava em 0,3 s | `SelectorWheel.java` segura o botão; o dedo aponta e solta para escolher | S25 |
 | Mochila, mapa e menu com a ação errada | Os botões de gamepad mudaram na 0.8.3 | Vão pelas teclas Tab, M, Esc e P, que não mudaram | S25 (lista de controles do jogo) |
-| Topo das construções cortado | O mundo da 0.8.3 é feito de cubos de 32 blocos e a distância de visão conta para cima; o perfil de pouca memória usava 64 | Passou a 96. Com 128 o mundo aparece inteiro, mas o Android fechou o jogo por memória no A32 | A32 (96 ainda não testado) |
+| Topo das construções cortado | O mundo da 0.8.3 é feito de cubos de 32 blocos e a distância de visão conta para cima; o perfil de pouca memória usava 64 | Passou a 96. Com 128 o mundo aparece inteiro, mas o Android fechou o jogo por memória no A32 | A32, com 96 |
 | "Preparando o mundo novo" não ajudava | A região de pré-geração virou uma caixa 3D; o formato antigo gerava pedaços em alturas erradas | Formato novo, com etapa, tempo e progresso na tela | A32: 512 x 512 m em cerca de 1 min 40 s; S25: 1 km x 1 km em cerca de 1 min 20 s |
 | Pausas de 8 a 10 s sem chegar terreno | Coleta serial de todo o heap a cada crescimento do cache de código | G1 também com pouca memória | A32: até 0,2 s gerando, 1,9 s com o jogo aberto |
 | Launcher gastava um núcleo durante o jogo | Sem superfície, nada dá ritmo às animações | O conteúdo sai da janela em segundo plano; sem Discord no Android | S25: 0% |
 | Teclado encolhia o jogo | A superfície seguia a área visível | Tamanho fixo | A32 e S25 |
+| Instalação nova fechava no A32 | O jogo só cria os ajustes na primeira abertura, tarde demais para o perfil de pouca memória: entrava com distância 192 | `SetupActivity.createSettings` escreve os valores iniciais antes, e o jogo completa o arquivo | Segundo A32: abriu com 96 |
+| Mundo novo fechava no A32 | Terreno sendo gerado com o jogo aberto, somado à gravação do cache AOT do servidor: cliente com cerca de 1,8 GB e servidor com cerca de 1,1 GB, contando a memória comprimida | Com 4 GB o cache não é mais feito, e um mundo ainda não preparado começa com alcance de 64 blocos (`HYPRISM_NEW_WORLD_RADIUS`, pelo `MaxViewRadius` do mundo); depois da preparação volta ao valor próprio | Segundo A32: mundo criado dentro do jogo ficou aberto 5 min 30 s sem ser fechado (antes fechava aos 37 s e aos 86 s); depois de preparado, outro mundo voltou a 32 |
 
-No S25, com distância 192, a média foi de 58 FPS (mínima de 51,6) andando por 44 s. No A32, num mundo novo, foram 49 a 51 FPS parado e 37 a 45 andando, com distância 64.
+No S25, com distância 192, a média foi de 58 FPS (mínima de 51,6) andando por 44 s. No A32, num mundo novo, foram 49 a 51 FPS parado e 37 a 45 andando, com distância 64. No segundo A32, com distância 96: 38 a 41 FPS parado num mundo já preparado e cerca de 35 (29 a 39) num mundo recém-criado, com o terreno ainda sendo gerado. Com o alcance inicial de 64 blocos, o mundo recém-criado deu 21 FPS no primeiro minuto (com uma pausa de 6 s) e de 44 a 54 nos minutos seguintes, parado.
 
 ### Falta
 
-- 45 FPS estáveis dentro do mundo no A32 (depois 60), e testar nele a distância 96.
-- Névoa azul dentro de construções: vista no A32 e no S25 no modo Desempenho. O cálculo da luz do sol em um quadro a cada três (`HYPRISM_SUN_FRAMES=3`) ficou desligado por suspeita; a comparação não foi conclusiva porque o personagem andou.
+- 45 FPS estáveis dentro do mundo no A32 (depois 60).
+- Névoa azul: vista no A32 e no S25 no modo Desempenho. No segundo A32 ela apareceu e sumiu sozinha com a câmera parada, então pode ser a névoa do próprio jogo, que muda com a hora. O cálculo da luz do sol em um quadro a cada três (`HYPRISM_SUN_FRAMES=3`) ficou desligado por suspeita; a comparação não foi conclusiva porque o personagem andou.
+- Próxima versão, no A32: menos passes e mipmaps por quadro; fazer o cache AOT do servidor na tela de preparação, com o jogo fechado (a compilação do Java gastou em média uns 65% de um núcleo num mundo novo); reduzir a memória de vídeo (jogo e servidor somavam cerca de 1,4 GB em memória comprimida).
 - Medir o ganho de invalidar os buffers e de limitar os níveis de mipmap.
 - Confirmar #4, #24, #29 e #30 com quem relatou.

@@ -104,7 +104,7 @@ The detailed log, in Portuguese, is in [progress/PROGRESS.md](progress/PROGRESS.
 
 | | |
 |---|---|
-| **Device** | Android, **ARM64**. Tested on a Galaxy S23 (Snapdragon 8 Gen 2, Android 16), a Galaxy S25 (Snapdragon 8 Elite, Android 17) and a Galaxy A32 (Helio G80, 4 GB, Android 13), where the automatic low memory profile gave 37 to 51 FPS in a new world. The maintainer also reports it running on a Note 12 Pro |
+| **Device** | Android, **ARM64**. Tested on a Galaxy S23 (Snapdragon 8 Gen 2, Android 16), a Galaxy S25 (Snapdragon 8 Elite, Android 17) and a Galaxy A32 (Helio G80, 4 GB, Android 13), where the automatic low memory profile gave 38 to 54 FPS standing still after the first minute. The maintainer also reports it running on a Note 12 Pro |
 | **Storage** | ~6.5 GB free while installing (2 GB download + 4.2 GB game), ~4.5 GB after, plus ~350 MB for the app and its Java runtime |
 | **Game** | Your Hytale account. The game files are downloaded by the app |
 | **Input** | On-screen gamepad, a Bluetooth/USB controller, or touch as a mouse |
