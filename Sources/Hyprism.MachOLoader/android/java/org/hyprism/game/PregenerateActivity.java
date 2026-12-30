@@ -279,6 +279,7 @@ public class PregenerateActivity extends Activity {
                         env.put(line.substring(0, eq), line.substring(eq + 1));
                 }
             }
+        env.remove("HYPRISM_NEW_WORLD_RADIUS");
         server = pb.start();
         lastProgressAt = System.currentTimeMillis();
         new Thread(this::readOutput, "pregen-log").start();

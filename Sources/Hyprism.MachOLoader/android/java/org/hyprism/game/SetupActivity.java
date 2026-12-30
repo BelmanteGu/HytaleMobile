@@ -52,6 +52,7 @@ public class SetupActivity extends Activity {
         Thread worker = new Thread(() -> {
             try {
                 setup.run();
+                createSettings();
                 applyGraphicsOptions();
                 applyLowMemoryProfile();
                 applyRenderHeight();
@@ -98,6 +99,28 @@ public class SetupActivity extends Activity {
         }
     }
 
+    /**
+     * The game writes its settings on its first run, too late for the profiles below: a new install on a
+     * Galaxy A32 opened its first world at a view distance of 192 and Android closed it for memory. This
+     * leaves the game's own first values for them to change; the game fills in the rest of the file.
+     */
+    private void createSettings() {
+        java.io.File settings = new java.io.File(getExternalFilesDir(null), "UserData/Settings.json");
+        if (settings.exists() || !(GameSettings.lowMemory(this) || GameSettings.pendingGraphics(this) != null))
+            return;
+        try {
+            settings.getParentFile().mkdirs();
+            writeJson(settings, new org.json.JSONObject().put("FormatVersion", 9).put("RenderingSettings",
+                new org.json.JSONObject().put("RenderScale", 75).put("ViewDistance", 192).put("Lod", 1)
+                    .put("UseAntiAliasing", true).put("Shadows", 0).put("Shading", 0).put("Transparency", 0)
+                    .put("Bloom", 1).put("Sunshafts", 0).put("Water", 1).put("UseFoliageFading", true)
+                    .put("DepthBuffer", 0)));
+            Log.i("HytaleSetup", "first settings written");
+        } catch (Exception e) {
+            Log.w("HytaleSetup", "first settings not written: " + e);
+        }
+    }
+
     private static org.json.JSONObject readJson(java.io.File file) throws Exception {
         return new org.json.JSONObject(new String(
             java.nio.file.Files.readAllBytes(file.toPath()), java.nio.charset.StandardCharsets.UTF_8));
@@ -112,7 +135,7 @@ public class SetupActivity extends Activity {
         String pending = GameSettings.pendingGraphics(this);
         java.io.File settings = new java.io.File(getExternalFilesDir(null), "UserData/Settings.json");
         if (pending == null || !settings.isFile())
-            return; // the game writes the file on its first run; the options wait for the next one
+            return;
         try {
             org.json.JSONObject options = new org.json.JSONObject(pending);
             org.json.JSONObject json = readJson(settings);

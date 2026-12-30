@@ -56,6 +56,10 @@ public class HytaleActivity extends SDLActivity {
         setEnv("HYPRISM_SWAP_INTERVAL", null);
         // The soft shadows in corners take a sixth of a small GPU's frame and are hard to tell from none.
         setEnv("HYPRISM_AO_SAMPLES", GameSettings.ambientOcclusion(this) ? null : "0");
+        // A world made in the game has its terrain generated next to it, which a small phone has no memory for:
+        // it starts with less in view until SetupActivity prepares it (see server/java).
+        setEnv("HYPRISM_NEW_WORLD_RADIUS",
+            GameSettings.lowMemory(this) && GameSettings.pregenerate(this) ? "2" : null);
         super.onCreate(savedInstanceState);
         running = true;
         clearLeftoverPregeneration();

@@ -31,7 +31,8 @@
 #     a hex mask picks the cores.
 #   - An AOT cache (JDK 25, JEP 483) of the server's classes, made on the phone: the first run
 #     records which classes load, the next one builds the cache in the background, later runs use
-#     it (15% less CPU and 1.5 s less to boot, measured). HYPRISM_SERVER_AOT=0 turns it off.
+#     it (15% less CPU and 1.5 s less to boot, measured). HYPRISM_SERVER_AOT=0 turns it off. Not made
+#     on a phone with 4 GB or less, which has no memory to spare for it.
 #   - HYPRISM_SERVER_OPTS adds JVM options (they win over the ones above).
 #   - The game's Server/HytaleServer.jar is run from the copy the app adapted for Android
 #     (files/server/HytaleServer.jar, see ServerSetup.java), so the original stays as installed.
@@ -69,10 +70,12 @@ done
 heap=1536M
 start=512M
 gc=g1
+aotmake=1
 mem=$(awk '/^MemTotal/ {print $2}' "${HYPRISM_MEMINFO:-/proc/meminfo}" 2>/dev/null)
 if [ "${mem:-9999999}" -lt 5000000 ]; then
     heap=768M
     start=256M
+    aotmake=0
 fi
 
 if [ "${HYPRISM_SERVER_GC:-$gc}" = serial ]; then
@@ -102,13 +105,46 @@ opts="$opts -XX:SweeperThreshold=40"
 # The last two runs' GC log, to tell a busy world from a heap that is too small.
 opts="$opts -Xlog:gc*:file=$H/files/server-gc.log:time,uptime:filecount=2,filesize=4m"
 
+# HYPRISM_NEW_WORLD_RADIUS (4 GB phones): a world not yet prepared by PregenerateActivity is limited to
+# that many 32-block chunks around the player. Generating a view of 96 blocks next to the game took
+# more memory than a Galaxy A32 has, and Android closed the game about a minute after it entered. The
+# working directory is the world's folder; the marker keeps the world's own value for the next run.
+limit=.hyprism-view-radius
+radius=
+if [ -d universe ] || [ -f config.json ] || [ -f client_metadata.json ]; then
+    if [ -n "${HYPRISM_NEW_WORLD_RADIUS:-}" ] && ! [ -f .hyprism-pregenerated ]; then
+        if ! [ -f "$limit" ]; then
+            own=$(sed -n 's/.*"MaxViewRadius": *\([0-9][0-9]*\).*/\1/p' config.json 2>/dev/null | head -n 1)
+            echo "${own:-32}" > "$limit"
+        fi
+        radius=$HYPRISM_NEW_WORLD_RADIUS
+    elif [ -f "$limit" ]; then
+        radius=$(cat "$limit")
+        rm -f "$limit"
+    fi
+    if [ -n "$radius" ]; then
+        if grep -q '"MaxViewRadius"' config.json 2>/dev/null; then
+            sed "s/\"MaxViewRadius\": *[0-9][0-9]*/\"MaxViewRadius\": $radius/" config.json > config.json.tmp \
+                && mv config.json.tmp config.json
+        elif [ -s config.json ]; then
+            # The game starts a new world with a short file that leaves this value out.
+            sed "1s/{/{ \"MaxViewRadius\": $radius,/; 1s/, *}/ }/" config.json > config.json.tmp && mv config.json.tmp config.json
+        else
+            printf '{\n  "Version": 4,\n  "MaxViewRadius": %s\n}\n' "$radius" > config.json
+        fi
+    fi
+fi
+
 # AOT cache. Every file carries the jar and JVM it was made for, so a game update starts over.
+# A phone with 4 GB or less uses a cache it already has but does not make one (HYPRISM_SERVER_AOT=make
+# does): recording takes memory for the whole run and the build is a second JVM next to the game.
+[ "${HYPRISM_SERVER_AOT:-1}" = make ] && aotmake=1
 if [ "${HYPRISM_SERVER_AOT:-1}" != 0 ] && [ -n "$jar" ] && [ -f "$jar" ] && mkdir -p "$A" 2>/dev/null; then
     stamp="$(ls -ln "$jar" "$J/lib/server/libjvm.so" 2>/dev/null | awk '{print $5, $6, $7, $8}' | tr '\n' ' ')"
     aot="-XX:+UseCompactObjectHeaders -XX:-AOTClassLinking"
     if [ -s "$A/server.aot" ] && [ "$(cat "$A/server.aot.stamp" 2>/dev/null)" = "$stamp" ]; then
         opts="$opts $aot -XX:AOTCache=$A/server.aot"
-    elif [ "$(cat "$A/failed.stamp" 2>/dev/null)" = "$stamp" ]; then
+    elif [ "$aotmake" = 0 ] || [ "$(cat "$A/failed.stamp" 2>/dev/null)" = "$stamp" ]; then
         :
     elif [ -s "$A/server.aotconf" ] && [ "$(cat "$A/server.aotconf.stamp" 2>/dev/null)" = "$stamp" ]; then
         # Build the cache from the recorded configuration, at the lowest priority, while this run
