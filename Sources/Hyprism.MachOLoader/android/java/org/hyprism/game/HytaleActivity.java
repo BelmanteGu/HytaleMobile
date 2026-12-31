@@ -61,6 +61,11 @@ public class HytaleActivity extends SDLActivity {
         getWindow().getAttributes().layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         getWindow().setDecorFitsSystemWindows(false);
+        // Without this flag Android paints a black strip over the game where the navigation buttons go,
+        // even while they are hidden.
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+        getWindow().setNavigationBarContrastEnforced(false);
         tunePerformance();
         installServerLauncher();
 
